@@ -4,7 +4,6 @@
   --accent-text: #ffffff;
   --accent-dim: #ccfbf1;
   --sj-sub: #dc2626;
-  --sj-sub-bg: #fee2e2;
   --sj-miss: #d97706;
   --sj-pace: #f59e0b;
   min-height: 100vh;
@@ -22,7 +21,6 @@
   --accent-text: #042f2e;
   --accent-dim: #12403c;
   --sj-sub: #f87171;
-  --sj-sub-bg: #3f1515;
   --sj-miss: #fbbf24;
 }
 
@@ -32,7 +30,6 @@
     --accent-text: #042f2e;
     --accent-dim: #12403c;
     --sj-sub: #f87171;
-    --sj-sub-bg: #3f1515;
     --sj-miss: #fbbf24;
   }
 }
@@ -133,17 +130,11 @@
   font-weight: 600;
 }
 
-.sub {
-  color: var(--sj-sub);
-  background: var(--sj-sub-bg);
-  border-radius: 3px;
-  font-weight: 600;
-}
-
+/* 오자·탈자 — 안 친 글자(.pending)보다 살짝 진한 회색으로만 */
+.sub,
 .miss {
-  color: var(--sj-miss);
-  text-decoration: line-through;
-  text-decoration-thickness: 2px;
+  color: var(--text);
+  opacity: 0.55;
 }
 
 /* 조합 중인 글자가 아직 맞을 수 있을 때 — 잠정 정답 (확정되면 .ok) */
