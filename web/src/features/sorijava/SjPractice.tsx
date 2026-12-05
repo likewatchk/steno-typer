@@ -3,7 +3,7 @@
  *
  * - 본문 글자는 흐릿하게 시작해서, 맞게 친 글자가 색으로 칠해진다 (오자 빨강·탈자 주황).
  * - 채점은 속기 시험 기준 실시간 (liveAlign.ts). 약어 범위에서는 부호도 채점한다.
- * - 목표 타수(분당 음절)로 페이스 표시가 움직이고, '흐르기'면 글이 그 속도로 나타난다.
+ * - 목표 자수(분당 음절)로 페이스 표시가 움직이고, '흐르기'면 글이 그 속도로 나타난다.
  * - 입력은 StenoInput (속기계 주입 방어) — 값은 rAF 에서 한 번에 읽는다.
  * - 조합 중인 마지막 음절: 점수(오자·탈자·첨가·정확도)에는 넣지 않지만 화면에는 잠정 반영한다.
  *   IME 는 다음 음절 첫 키까지 앞 음절을 조합 상태로 두므로, 확정만 기다리면 화면이 항상 한 글자
@@ -129,7 +129,7 @@ function fmtTime(ms: number): string {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 }
 
-/** 타수 표시 — 너무 짧은 시간(붙여넣기 등)엔 0 */
+/** 자수 표시 — 너무 짧은 시간(붙여넣기 등)엔 0 */
 function tasuOf(count: number, minutes: number): number {
   return minutes > 0.02 ? Math.round(count / minutes) : 0
 }
@@ -179,7 +179,7 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
       startedRef.current = t
       setStartedAt(t)
     }
-    setNow(t) // 내 타수가 시계 틱(0.1초)을 기다리지 않게
+    setNow(t) // 내 자수가 시계 틱(0.1초)을 기다리지 않게
     const r = aligner.update(typed)
     setRes(r)
     if (!composing) {
@@ -301,10 +301,10 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
         <span className={s.title}>{title}</span>
         <div className={s.stats} aria-live="off">
           <span className={s.stat}>
-            목표 <b className="num">{config.tasu}</b>타
+            목표 <b className="num">{config.tasu}</b>자
           </span>
           <span className={s.stat}>
-            내 타수 <b className="num">{myTasu}</b>
+            내 자수 <b className="num">{myTasu}</b>
           </span>
           <span className={s.stat}>
             정확도 <b className="num">{res.end > 0 ? (liveAcc * 100).toFixed(1) : '—'}</b>%
@@ -343,7 +343,7 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
       <div className={s.hintBar}>
         {startedAt === null ? (
           <span>
-            첫 글자를 치면 시작합니다 · 목표 {config.tasu}타 = 1분에 {config.tasu}음절
+            첫 글자를 치면 시작합니다 · 목표 {config.tasu}자 = 1분에 {config.tasu}음절
             {sess.opts.punct && ' · 약어 연습은 부호도 채점합니다'}
           </span>
         ) : (
@@ -491,7 +491,7 @@ function ResultPanel(props: {
           </div>
           <div className={s.big}>
             <div className={`${s.bigNum} num`}>{myTasu}</div>
-            <div className={s.bigLabel}>타수 (목표 {tasu})</div>
+            <div className={s.bigLabel}>자수 (목표 {tasu})</div>
           </div>
         </div>
         <dl className={s.detail}>
@@ -516,7 +516,7 @@ function ResultPanel(props: {
         </dl>
         <p className={s.note}>
           정확도 = (글자수 − 오자 − 탈자 − 첨가) ÷ 글자수 · 띄어쓰기 제외{props.punct ? ' · 부호 포함(약어 연습)' : ' · 문장부호 제외'} ·
-          타수 = 분당 음절
+          자수 = 분당 음절
         </p>
         <div className={s.resultBtns}>
           <button className="primary" disabled={!armed} onClick={props.onRestart}>

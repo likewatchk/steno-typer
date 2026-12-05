@@ -344,3 +344,36 @@ describe('소리자바 가이드', () => {
     }
   })
 })
+
+describe('속도 단위는 자수 (분당 음절) — 공인시험과 같은 말', () => {
+  const noTasu = () => {
+    expect(text()).not.toMatch(/타수|\d+타(?![가-힣])/)
+  }
+
+  it('설정 화면', async () => {
+    await act(async () => {
+      root.render(<App />) // 홈 + 소리자바 트랙 (beforeEach)
+    })
+    expect(text()).toContain('목표 자수')
+    expect(text()).toContain('자수만큼 흐르기')
+    expect(container.querySelector('[aria-label="목표 자수"]')).toBeTruthy()
+    expect(container.querySelector('[aria-label="목표 자수 직접 입력"]')).toBeTruthy()
+    noTasu()
+  })
+
+  it('연습 중 · 결과 화면', async () => {
+    await open()
+    expect(text()).toContain('목표 30자 = 1분에 30음절')
+    noTasu()
+    await typeAll('그자가')
+    expect(text()).toContain('목표 30자')
+    expect(text()).toContain('내 자수')
+    noTasu()
+    const full = buildSessionItems({ ...CFG, targetSyllables: 30 }).map((i) => i.t).join(' ')
+    await typeAll(full)
+    expect(text()).toContain('완주')
+    expect(text()).toContain('자수 (목표 30)')
+    expect(text()).toContain('자수 = 분당 음절')
+    noTasu()
+  })
+})

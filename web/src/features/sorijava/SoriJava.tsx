@@ -1,6 +1,6 @@
 /**
  * 소리자바 연습 가이드 — 기본자리연습 1~11단계 (11단계 = 기본약어 총정리).
- * 단계 고르기 → 범위·누적·섞기·타수·분량 설정 → 따라치기(SjPractice).
+ * 단계 고르기 → 범위·누적·섞기·자수·분량 설정 → 따라치기(SjPractice).
  * 11단계는 범위·누적 대신 약어 고르기 (전체 · 교재 단계 묶음 · 약어 하나).
  */
 import { useState } from 'react'
@@ -140,7 +140,7 @@ export default function SoriJava() {
         <h1 className={s.title}>기본자리연습 1~11단계</h1>
         <p className={s.lead}>
           교재 순서대로 자리를 익힙니다. 위에 이어지는 글을 아래에 따라 치면, 맞게 친 글자가 색으로 칠해지고 속기
-          시험 기준으로 바로 채점됩니다. 목표 타수(분당 음절)로 속도를 정하세요.
+          시험 기준으로 바로 채점됩니다. 목표 자수(분당 음절)로 속도를 정하세요.
         </p>
       </section>
 
@@ -265,7 +265,7 @@ export default function SoriJava() {
 
           <div className={s.group}>
             <span className={s.label}>
-              목표 타수 <b className="num">{cfg.tasu}</b>타 <span className={s.dim}>· 분당 음절</span>
+              목표 자수 <b className="num">{cfg.tasu}</b>자 <span className={s.dim}>· 분당 음절</span>
             </span>
             <div className={s.tasuRow}>
               <input
@@ -274,7 +274,7 @@ export default function SoriJava() {
                 max={TASU_MAX}
                 step={5}
                 value={cfg.tasu}
-                aria-label="목표 타수"
+                aria-label="목표 자수"
                 onChange={(e) => patch({ tasu: clampTasu(Number(e.target.value)) })}
               />
               <input
@@ -284,7 +284,7 @@ export default function SoriJava() {
                 min={TASU_MIN}
                 max={TASU_MAX}
                 value={tasuText}
-                aria-label="목표 타수 직접 입력"
+                aria-label="목표 자수 직접 입력"
                 onChange={(e) => setTasuText(e.target.value)}
                 onBlur={commitTasu}
                 onKeyDown={(e) => {
@@ -312,8 +312,8 @@ export default function SoriJava() {
             </div>
             <span className={s.dim}>
               {cfg.minutes === 'all'
-                ? `이 범위 ${ownCount}항목 전부 한 번씩${prevCount > 0 ? ` + 앞 단계 ${prevCount}항목에서 ${ownCount}개` : ''} ≈ ${volume}음절 · ${cfg.tasu}타로 약 ${estMin < 1 ? '1분 미만' : `${Math.round(estMin)}분`}`
-                : `${cfg.tasu}타로 ${cfg.minutes}분 ≈ ${volume}음절 · 이 범위 ${ownCount}항목(평균 ${avgSyl.toFixed(1)}음절)${prevCount > 0 ? ` + 앞 단계 ${prevCount}항목에서 같은 수만큼` : ''}`}
+                ? `이 범위 ${ownCount}항목 전부 한 번씩${prevCount > 0 ? ` + 앞 단계 ${prevCount}항목에서 ${ownCount}개` : ''} ≈ ${volume}음절 · ${cfg.tasu}자로 약 ${estMin < 1 ? '1분 미만' : `${Math.round(estMin)}분`}`
+                : `${cfg.tasu}자로 ${cfg.minutes}분 ≈ ${volume}음절 · 이 범위 ${ownCount}항목(평균 ${avgSyl.toFixed(1)}음절)${prevCount > 0 ? ` + 앞 단계 ${prevCount}항목에서 같은 수만큼` : ''}`}
             </span>
           </div>
 
@@ -321,7 +321,7 @@ export default function SoriJava() {
             <span className={s.label}>글 나타나기</span>
             <div className={s.seg} role="group" aria-label="글 나타나기">
               <button className={cfg.reveal === 'flow' ? s.segOn : ''} onClick={() => patch({ reveal: 'flow' })}>
-                타수만큼 흐르기
+                자수만큼 흐르기
               </button>
               <button className={cfg.reveal === 'all' ? s.segOn : ''} onClick={() => patch({ reveal: 'all' })}>
                 처음부터 전부

@@ -497,7 +497,7 @@ export interface BuildOptions {
   rand?: () => number
 }
 
-/** 분량 하한 — 아주 낮은 타수·짧은 시간에도 연습이 성립하게 */
+/** 분량 하한 — 아주 낮은 자수·짧은 시간에도 연습이 성립하게 */
 export const MIN_SYLLABLES = 30
 
 /** 약어(부호) 연습은 마침표·쉼표 자체가 연습 대상 — 부호도 채점·분량에 넣는다 */
@@ -512,12 +512,12 @@ export function syllableCount(text: string, opts: ScoreOpts = {}): number {
   return n
 }
 
-/** 세션 목표 분량 — 타수 × 분, 하한 적용 */
+/** 세션 목표 분량 — 자수 × 분, 하한 적용 */
 export function targetSyllablesFor(tasu: number, minutes: Minutes): number | 'all' {
   return minutes === 'all' ? 'all' : Math.max(MIN_SYLLABLES, tasu * minutes)
 }
 
-/** 분량 선택지 — 'all' = 범위 전부 한 번씩 (기본), 숫자 = 목표 타수로 그 분량(분) */
+/** 분량 선택지 — 'all' = 범위 전부 한 번씩 (기본), 숫자 = 목표 자수로 그 분량(분) */
 export type Minutes = 'all' | 1 | 2 | 3 | 5
 
 /** 항목 수 안전 상한 — 분량 목표가 비정상이어도 무한히 늘지 않게 */

@@ -9,11 +9,11 @@ export interface SjConfig {
   cumulative: boolean
   /** 항목 섞기 (기본 켬) */
   shuffle: boolean
-  /** 목표 타수 — 분당 음절 (10~400) */
+  /** 목표 자수 — 분당 음절 (10~400) */
   tasu: number
-  /** 분량 — 'all' = 범위 전부 한 번씩, 숫자 = 목표 타수로 몇 분 치는 양인가 */
+  /** 분량 — 'all' = 범위 전부 한 번씩, 숫자 = 목표 자수로 몇 분 치는 양인가 */
   minutes: Minutes
-  /** flow = 타수 속도로 글이 나타남 / all = 처음부터 전부 보임 */
+  /** flow = 자수 속도로 글이 나타남 / all = 처음부터 전부 보임 */
   reveal: 'flow' | 'all'
   /** 총정리(11단계) 약어 고르기 — 'all' · 's{n}'(교재 n단계 묶음) · 약어 id */
   pick: AbbrPick
