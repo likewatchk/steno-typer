@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LiveAligner, ST_MISS, ST_OK, ST_PENDING, ST_SUB, buildTarget, examAccuracy, normalizeTyped } from './liveAlign.ts'
+import { LiveAligner, ROW_BUDGET_BYTES, maxTypedFor, ST_MISS, ST_OK, ST_PENDING, ST_SUB, buildTarget, examAccuracy, normalizeTyped } from './liveAlign.ts'
 
 const run = (target: string, typed: string) => {
   const t = buildTarget(target)
@@ -89,10 +89,12 @@ describe('LiveAligner — 시험 기준', () => {
     expect(r.miss).toBe(1)
   })
 
-  it('입력 길이 상한 — 원문+256 을 넘는 입력은 잘라서 채점', () => {
+  it('입력 길이 상한 — 상한을 넘는 입력은 잘라서 채점하고 capped 로 알린다', () => {
     const t = buildTarget('가나다')
-    const r = new LiveAligner(t.norm).update(normalizeTyped('가나다' + 'ㅋ'.repeat(5000)))
-    expect(r.typed).toBe(3 + 256)
+    const cap = maxTypedFor(3)
+    const r = new LiveAligner(t.norm).update(normalizeTyped('가나다' + 'ㅋ'.repeat(cap)))
+    expect(r.typed).toBe(cap)
+    expect(r.capped).toBe(true)
   })
 
   it('꼬리 첨가 — 끝까지 다 친 뒤 마지막 글자를 한 번 더 쳐도 "끝에 닿은 것"으로 완주 처리하지 않는다', () => {
@@ -180,5 +182,45 @@ describe('LiveAligner — 시험 기준', () => {
     for (let i = 1; i <= typed.length; i += 1) al.update(typed.slice(0, i))
     const per = (performance.now() - t0) / typed.length
     expect(per).toBeLessThan(5) // 타건당 ms
+  })
+})
+
+describe('입력 상한', () => {
+  const target = [...'가나다라마바사아자차'.repeat(10)] // 100음절
+
+  it('고쳐 치기로 첨가가 원문보다 많이 쌓여도(예전 상한 m+256 초과) 계속 채점된다', () => {
+    const a = new LiveAligner(target)
+    const junk: string[] = Array(400).fill('흐')
+    const before = a.update(junk)
+    const after = a.update([...junk, ...'가나다라마'])
+    expect(after.capped).toBe(false)
+    expect(after.typed).toBe(405)
+    expect(after.ok).toBeGreaterThan(before.ok)
+  })
+
+  it('상한을 넘으면 capped — 확정분까지만 채점하고 알린다', () => {
+    const a = new LiveAligner(target)
+    const cap = maxTypedFor(target.length)
+    const at = a.update(Array(cap).fill('흐'))
+    expect(at.capped).toBe(false)
+    const over = a.update(Array(cap + 1).fill('흐'))
+    expect(over.capped).toBe(true)
+    expect(over.typed).toBe(cap)
+    // 잠정 음절(조합 중)도 상한 밖이면 확정분 그대로
+    expect(a.peek(() => true).typed).toBe(cap)
+    // 지워서 상한 안으로 돌아오면 해제
+    expect(a.update(Array(10).fill('흐')).capped).toBe(false)
+  })
+
+  it('상한은 메모리 예산 안에서 최대 — Uint16 비용도 넘치지 않는다', () => {
+    for (const m of [10, 100, 1000, 4000, 8000]) {
+      const cap = maxTypedFor(m)
+      expect(cap * (m + 1) * 2, `원문 ${m}`).toBeLessThanOrEqual(ROW_BUDGET_BYTES)
+      expect(cap, `원문 ${m}`).toBeLessThanOrEqual(65000)
+      // 지금 가장 긴 세션(약 4천 음절)까지는 원문의 4배, 그 2배 길이도 2배는 받는다
+      expect(cap, `원문 ${m}`).toBeGreaterThanOrEqual(Math.min(65000, m <= 4000 ? m * 4 : m * 2))
+    }
+    // 원문이 아주 길어도 끝까지 칠 수는 있다
+    expect(maxTypedFor(40000)).toBeGreaterThanOrEqual(40256)
   })
 })

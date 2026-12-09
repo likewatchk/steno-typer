@@ -71,14 +71,28 @@ export interface AlignResult {
   tailExtra: boolean
   /** 마지막 입력 음절이 맞붙은 원문 인덱스(OK/오자 자리). 첨가로 처리됐거나 입력이 없으면 -1 — 조합 중 글자 잠정 표시용 */
   lastJ: number
+  /** 입력이 상한(maxTypedFor)을 넘어 뒷부분을 채점하지 못하고 있다 — 화면에 알린다 */
+  capped: boolean
 }
 
-/** 입력 길이 상한 — 붙여넣기·주입 폭주로 메모리가 원문×입력으로 커지는 것을 막는다 (그 이상 첨가는 잡음) */
+/** Uint16 비용이 넘치지 않게 */
+const HARD_CAP = 65000
+
+/** DP 행 메모리 예산 — 입력 1음절 = 행 1개 = (원문+1)×2B. PC 브라우저 탭에서 넉넉히 버티는 선 */
+export const ROW_BUDGET_BYTES = 256 * 1024 * 1024
+
+/**
+ * 입력 길이 상한 — 메모리(입력×원문×2B)가 예산을 넘지 않는 한 최대로 받는다.
+ * 고쳐 치기로 첨가가 쌓이는 긴 연습도 멈추지 않게 (원문 4천 음절 ≈ 3만 음절까지).
+ * 원문을 끝까지 칠 수 있도록 원문+256 은 늘 보장 — 그보다 긴 원문(1만 음절 이상)이 생기면
+ * 예산을 넘을 수 있으니 지나간 행을 확정·해제하는 방식으로 바꿔야 한다 (abbrReview.test 가 감시).
+ */
 export function maxTypedFor(targetLen: number): number {
-  return targetLen + 256
+  const byBudget = Math.floor(ROW_BUDGET_BYTES / ((targetLen + 1) * 2))
+  return Math.min(HARD_CAP, Math.max(targetLen + 256, byBudget))
 }
 
-/** 비용은 최대 입력 길이(≤ m+256) 이내라 Uint16 으로 충분 — 메모리 = 입력×원문×2B */
+/** 비용은 최대 입력 길이(≤ HARD_CAP) 이내라 Uint16 으로 충분 — 메모리 = 입력×원문×2B */
 export class LiveAligner {
   private readonly m: number
   private rows: Uint16Array[] = []
@@ -87,6 +101,7 @@ export class LiveAligner {
   private tentFits: ((j: number) => boolean) | null = null
   /** peek 중일 때만 — 같은 비용이면 가장 가까운 맞는 자리를 끝으로 (홑자모는 여러 칸에 맞아 커서가 앞으로 튀지 않게) */
   private tentNear = false
+  private capped = false
 
   constructor(private readonly target: string[]) {
     this.m = target.length
@@ -98,7 +113,8 @@ export class LiveAligner {
   /** 현재 입력(정규화된 음절 열)으로 갱신하고 결과를 돌려준다 */
   update(typedIn: string[]): AlignResult {
     const cap = maxTypedFor(this.m)
-    const typed = typedIn.length > cap ? typedIn.slice(0, cap) : typedIn
+    this.capped = typedIn.length > cap
+    const typed = this.capped ? typedIn.slice(0, cap) : typedIn
     // 공통 앞부분까지 행 재사용
     let k = 0
     const prev = this.typed
@@ -131,6 +147,8 @@ export class LiveAligner {
    * @param near 같은 비용의 맞는 자리 중 가장 가까운 곳을 끝으로 — 홑자모('ㅇ' 은 ㅇ 초성 모든 칸에 맞는다)용
    */
   peek(fits: (j: number) => boolean, near = false): AlignResult {
+    // 상한에 닿았으면 잠정 음절도 채점 밖 — 확정분 그대로
+    if (this.typed.length >= maxTypedFor(this.m)) return this.result()
     const m = this.m
     const n = this.typed.length
     const up = this.rows[n]
@@ -166,7 +184,8 @@ export class LiveAligner {
     const n = this.typed.length
     const m = this.m
     const status = new Uint8Array(m)
-    if (n === 0) return { status, end: 0, ok: 0, sub: 0, miss: 0, ins: 0, typed: 0, tailExtra: false, lastJ: -1 }
+    const capped = this.capped
+    if (n === 0) return { status, end: 0, ok: 0, sub: 0, miss: 0, ins: 0, typed: 0, tailExtra: false, lastJ: -1, capped }
     const last = this.rows[n]
     // 끝 위치: 비용 최소 중에서
     //  1) 마지막 입력이 원문과 '맞아떨어지는' 가장 먼 곳 — 사용자가 실제로 거기까지 쳤다는 뜻
@@ -220,7 +239,7 @@ export class LiveAligner {
     }
     // 직전 입력이 이미 끝에 닿아 있고 거기서 1(첨가)만 더한 것이 최적 비용이면, 지금 친 글자는 끝에 덧붙은 첨가다
     const tailExtra = end === m && n > 1 && this.rows[n - 1][m] + 1 === best
-    return { status, end, ok, sub, miss, ins, typed: n, tailExtra, lastJ }
+    return { status, end, ok, sub, miss, ins, typed: n, tailExtra, lastJ, capped }
   }
 }
 

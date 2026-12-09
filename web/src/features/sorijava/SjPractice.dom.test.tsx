@@ -377,3 +377,18 @@ describe('속도 단위는 자수 (분당 음절) — 공인시험과 같은 말
     noTasu()
   })
 })
+
+describe('입력 상한 안내', () => {
+  it('원문보다 훨씬 많이 쳐서 상한을 넘으면 조용히 멈추지 않고 알린다', async () => {
+    await open()
+    await typeAll('그자가')
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    await typeAll('그자가' + '흐'.repeat(65000))
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('채점하지 못합니다')
+    // 그만하기로 결과는 그대로 볼 수 있다
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    await frames()
+    expect(text()).toContain('정확도')
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+  })
+})

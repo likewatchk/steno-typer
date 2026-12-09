@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { decomposeSyllable } from '../../lib/hangul.ts'
 import { ABBR_DRILLS, DRILL_GROUPS, drillsFor, isValidPick, pickOfStage } from './abbrReview.ts'
+import { ROW_BUDGET_BYTES, maxTypedFor } from './liveAlign.ts'
 import { BASIC_STAGES, NEW_CHO, NEW_JONG, NEW_JUNG, buildSessionItems, scoreOptsFor, syllableCount } from './basicCourses.ts'
 
 function allowedUpTo(table: Record<number, string>, stage: number): Set<string> {
@@ -213,5 +214,23 @@ describe('11단계 본문 — 차례로 복습', () => {
     expect(isValidPick('s11')).toBe(false)
     expect(isValidPick('zzz')).toBe(false)
     expect(isValidPick(3)).toBe(false)
+  })
+})
+
+describe('실시간 채점 메모리', () => {
+  it('어떤 단계·범위를 전부 골라도 입력 상한이 원문의 4배 이상이고 메모리 예산 안이다 — 원문이 길어지면 여기서 걸린다', () => {
+    const parts = ['words', 'abbr', 'sentences', 'mix'] as const
+    let maxM = 0
+    for (const st of BASIC_STAGES) {
+      for (const part of parts) {
+        const items = buildSessionItems({ stage: st.no, part, cumulative: true, shuffle: false, targetSyllables: 'all' })
+        const m = items.reduce((n, i) => n + syllableCount(i.t, scoreOptsFor(part)), 0)
+        maxM = Math.max(maxM, m)
+        const cap = maxTypedFor(m)
+        expect(cap, `${st.no}단계 ${part} 원문 ${m}음절`).toBeGreaterThanOrEqual(m * 4)
+        expect(cap * (m + 1) * 2, `${st.no}단계 ${part}`).toBeLessThanOrEqual(ROW_BUDGET_BYTES)
+      }
+    }
+    expect(maxM).toBeGreaterThan(0)
   })
 })

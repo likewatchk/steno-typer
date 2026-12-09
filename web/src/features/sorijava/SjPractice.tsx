@@ -99,7 +99,7 @@ function makeSession(cfg: SjConfig): Session {
   return { items, opts, chars: t.chars, normOf: t.normOf, norm: t.norm, wordOfChar, wordOfNorm, itemOfNorm, charOfNorm }
 }
 
-const EMPTY: AlignResult = { status: new Uint8Array(0), end: 0, ok: 0, sub: 0, miss: 0, ins: 0, typed: 0, tailExtra: false, lastJ: -1 }
+const EMPTY: AlignResult = { status: new Uint8Array(0), end: 0, ok: 0, sub: 0, miss: 0, ins: 0, typed: 0, tailExtra: false, lastJ: -1, capped: false }
 
 /** 화면용 정렬 — 확정 입력(res)과 달리 조합 중인 음절까지 넣은 결과 + 그 음절이 맞붙은 자리의 표시 방식 */
 interface LiveView {
@@ -358,6 +358,12 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
           </span>
         )}
       </div>
+
+      {res.capped && ended === null && (
+        <div className={s.capBanner} role="alert">
+          입력이 원문보다 너무 많아 더 친 글자는 채점하지 못합니다 — 그만하기(Esc)를 눌러 결과를 보세요
+        </div>
+      )}
 
       <div className={s.inputWrap}>
         <StenoInput
