@@ -1,8 +1,9 @@
 /**
- * 소리자바 기본자리연습 1~11단계 + 응용약어연습 12~18단계 코스 데이터.
+ * 소리자바 기본자리연습 1~11단계 + 응용약어연습 12~18단계(1)·19~32단계(2) + 속도향상 단문연습 33단계 코스 데이터.
  *
  * 출처: 소리자바 기본자리 교재 1~10단계 (p38~111). 11단계는 교재 p109~110 '기본약어 총정리' 표의
- * 약어마다 문장 10개 (abbrReview.ts). 12~18단계는 교재 제4장 응용약어연습 1 (appliedCourses.ts).
+ * 약어마다 문장 10개 (abbrReview.ts). 12~18단계는 교재 제4장 응용약어연습 1 (appliedCourses.ts),
+ * 19~33단계는 제5장 응용약어연습 2 + 속도향상 단문연습 (appliedCourses2.ts).
  * 11단계~는 본문이 묶음(진행바 구간) 순서로 이어지고, 연습 화면 진행바로 시작 묶음(from)을 고른다.
  * - book*  : 교재에 실린 기본자리·약어·문장 연습 그대로
  * - extra  : 단계 취지에 맞춰 추가한 낱말 — 그 단계까지 배운 자리만으로 칠 수 있고,
@@ -67,6 +68,8 @@ export interface BasicStage {
   drills?: AbbrDrill[]
   /** 응용약어 단계 — 약어 구간. 있으면 낱말·약어·문장이 구간에서 나오고, 본문은 구간 순서 */
   sections?: StageSection[]
+  /** 문장만 있는 단계 (속도향상 단문) — 범위 고르기·누적 없이 늘 문장 */
+  sentencesOnly?: boolean
 }
 
 // ---- 자리 허용 집합 (누적) — 추가 낱말 검증 + 키보드 강조의 근거 ----
@@ -91,6 +94,7 @@ export const NEW_JONG: Record<number, string> = {
 
 import { ABBR_DRILLS, PICK_ALL, drillsFor, type AbbrDrill, type AbbrPick } from './abbrReview.ts'
 import { APPLIED_STAGES } from './appliedCourses.ts'
+import { APPLIED2_STAGES, SPEED_STAGES } from './appliedCourses2.ts'
 import { EXTRA_WORDS } from './basicExtra.ts'
 import { isScored, type ScoreOpts } from './liveAlign.ts'
 
@@ -456,6 +460,16 @@ export const BASIC_STAGES: BasicStage[] = [
     drills: ABBR_DRILLS,
   },
   ...APPLIED_STAGES,
+  ...APPLIED2_STAGES,
+  ...SPEED_STAGES,
+]
+
+/** 가이드 단계 목록 묶음 — 교재 장 */
+export const STAGE_BOOKS: { title: string; from: number; to: number }[] = [
+  { title: '기본자리연습', from: 1, to: 11 },
+  { title: '응용약어연습 1', from: 12, to: 18 },
+  { title: '응용약어연습 2', from: 19, to: 32 },
+  { title: '속도향상 단문연습', from: 33, to: 33 },
 ]
 
 /** 응용약어 첫 단계 — 누적은 응용약어 단계끼리만 */
@@ -476,10 +490,14 @@ export function isGroupedStage(stage: BasicStage | undefined): boolean {
   return isReviewStage(stage) || isAppliedStage(stage)
 }
 
-/** 실제로 쓰는 범위 — 총정리 단계는 늘 약어(부호까지 채점) */
+/** 실제로 쓰는 범위 — 총정리 단계는 늘 약어(부호까지 채점), 속도향상 단문은 늘 문장 */
 export function effectivePart(stageNo: number, part: CoursePart): CoursePart {
-  return isReviewStage(BASIC_STAGES.find((s) => s.no === stageNo)) ? 'abbr' : part
+  const st = BASIC_STAGES.find((s) => s.no === stageNo)
+  if (isReviewStage(st)) return 'abbr'
+  if (st?.sentencesOnly) return 'sentences'
+  return part
 }
+
 
 export type CoursePart = 'words' | 'abbr' | 'sentences' | 'mix'
 
@@ -553,7 +571,7 @@ export interface BuildOptions {
   targetSyllables: number | 'all'
   /** 총정리 단계의 약어 고르기 */
   pick?: AbbrPick
-  /** 묶음 단계: 이 묶음 번호(g)부터 끝까지만 — 0 이면 처음부터 */
+  /** 묶음 단계: 이 묶음 번호(g)부터 — 0 이면 처음부터. 끝까지만 (속도향상 단문의 분 단위는 끝에서 처음으로 이어서) */
   from?: number
   rand?: () => number
 }
@@ -598,7 +616,12 @@ export function buildSessionItems(o: BuildOptions): SjItem[] {
   if (!cur) return []
   const part = effectivePart(o.stage, o.part)
   const opts = scoreOptsFor(part, o.stage)
-  if (isGroupedStage(cur)) return buildGrouped(stageGroups(cur, part, o.pick, o.cumulative), o, opts, rand)
+  if (isGroupedStage(cur)) {
+    const groups = stageGroups(cur, part, o.pick, o.cumulative)
+    // 속도향상 단문: 분량은 고른 구간부터 차례로 그만큼만 (구간마다 고루 덜어 내면 1~3분이 다 비슷해진다)
+    if (cur.sentencesOnly && o.targetSyllables !== 'all') return buildSequential(groups, o, opts, rand)
+    return buildGrouped(groups, o, opts, rand)
+  }
   const own = stageItems(cur, part, o.pick)
   if (own.length === 0) return []
   const prev =
@@ -685,9 +708,17 @@ export function stageGroups(stage: BasicStage, part: CoursePart, pick: AbbrPick 
   }
   if (!stage.sections) return []
   const groups: StageGroup[] = stage.sections
-    .map((sec, i) => ({ g: i + 1, short: sec.label, label: `'${sec.label}'`, desc: sec.h, items: sectionItems(sec, part, i + 1) }))
+    .map((sec, i) => ({
+      g: i + 1,
+      short: sec.label,
+      // 약어는 따옴표로, 속도향상 단문 구간은 '1~10번'
+      label: stage.sentencesOnly ? `${sec.label}번` : `'${sec.label}'`,
+      desc: sec.h,
+      items: sectionItems(sec, part, i + 1),
+    }))
     .filter((gr) => gr.items.length > 0)
-  const prevStages = BASIC_STAGES.filter((s) => s.sections && s.no >= FIRST_APPLIED && s.no < stage.no)
+  // 누적 복습은 앞 응용약어 단계 (속도향상 단문은 그 자체가 복습이라 누적 없음)
+  const prevStages = stage.sentencesOnly ? [] : BASIC_STAGES.filter((s) => s.sections && !s.sentencesOnly && s.no >= FIRST_APPLIED && s.no < stage.no)
   const g = stage.sections.length + 1
   const items = cumulative ? prevStages.flatMap((s) => stageItems(s, part).map((it) => ({ ...it, h: `${s.no}단계 · ${it.h}`, g }))) : []
   const own = groups.reduce((n, gr) => n + gr.items.length, 0)
@@ -709,6 +740,26 @@ export function groupSyllables(gr: StageGroup, opts: ScoreOpts): number {
   const sum = gr.items.reduce((n, it) => n + syllableCount(it.t, opts), 0)
   if (gr.sample === undefined || gr.items.length === 0) return sum
   return Math.round((sum / gr.items.length) * gr.sample)
+}
+
+/** 문장 단계 분량 — 시작 묶음부터 차례로 목표 분량까지 (섞기는 묶음 안에서만, 끝까지 가면 처음 묶음부터 다시) */
+function buildSequential(all: StageGroup[], o: BuildOptions, opts: ScoreOpts, rand: () => number): SjItem[] {
+  let start = o.from ? all.findIndex((gr) => gr.g >= o.from!) : 0
+  if (start < 0) start = 0
+  const order = [...all.slice(start), ...all.slice(0, start)]
+  const target = Number.isNaN(o.targetSyllables) ? 1 : Math.max(1, o.targetSyllables as number)
+  const out: SjItem[] = []
+  let total = 0
+  for (let lap = 0; total < target && out.length < MAX_ITEMS && order.some((g) => g.items.length > 0); lap++) {
+    for (const gr of lap === 0 ? order : all) {
+      for (const it of o.shuffle ? shuffle(gr.items, rand) : gr.items) {
+        out.push(it)
+        total += syllableCount(it.t, opts)
+        if (total >= target || out.length >= MAX_ITEMS) return out
+      }
+    }
+  }
+  return out
 }
 
 /**

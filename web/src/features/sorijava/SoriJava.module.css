@@ -310,6 +310,11 @@
   flex-wrap: wrap;
 }
 
+.check:has(input:disabled) {
+  color: var(--text-dim);
+  cursor: default;
+}
+
 .check {
   display: flex;
   align-items: center;

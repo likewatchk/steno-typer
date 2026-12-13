@@ -126,7 +126,10 @@ function makeSession(cfg: SjConfig): Session {
   })
   // 진행바 묶음 지도
   const groups = stage && isGroupedStage(stage) ? stageGroups(stage, part, cfg.pick, cfg.cumulative) : []
-  const syl = groups.map((gr) => Math.max(1, groupSyllables(gr, opts)))
+  // 구간 너비 = 한 바퀴 분량 — 다만 짧은 구간도 누를 수 있게 최소 너비 (전체의 3.5%)
+  const raw = groups.map((gr) => Math.max(1, groupSyllables(gr, opts)))
+  const rawSum = raw.reduce((a, b) => a + b, 0)
+  const syl = raw.map((x) => Math.max(x, rawSum * 0.035))
   const sum = syl.reduce((a, b) => a + b, 0)
   let left = 0
   const segs: BarSeg[] = groups.map((gr, i) => {
@@ -389,7 +392,9 @@ function Run({
 
   const title = isReviewStage(stage)
     ? `${config.stage}단계 ${stage.title} · ${pickLabel(config.pick)}`
-    : `${config.stage}단계 ${stage.title} · ${partLabel(config.stage, config.part)}${config.cumulative && config.stage > 1 && config.stage !== FIRST_APPLIED ? ' · 누적' : ''}`
+    : stage.sentencesOnly
+      ? `${config.stage}단계 ${stage.title}`
+      : `${config.stage}단계 ${stage.title} · ${partLabel(config.stage, config.part)}${config.cumulative && config.stage > 1 && config.stage !== FIRST_APPLIED ? ' · 누적' : ''}`
   const running = startedAt !== null && ended === null
 
   // 진행바 묶음 지도 — 시작 주제 고르기
@@ -505,7 +510,8 @@ function Run({
             <b>{res.ins}</b>
             {curItem?.h && ended === null && (sess.opts.punct || !PUNCT_HINT_RE.test(curItem.h)) && (
               <>
-                {'\u00a0\u00a0·\u00a0\u00a0'}약어 <b>{curItem.k ?? curItem.t}</b> — {curItem.h}
+                {'\u00a0\u00a0·\u00a0\u00a0'}
+                {stage.sentencesOnly ? '구간' : '약어'} <b>{curItem.k ?? curItem.t}</b> — {curItem.h}
               </>
             )}
           </span>
@@ -551,6 +557,7 @@ function Run({
           auto={ended.auto}
           showPace={config.reveal === 'flow'}
           punct={sess.opts.punct === true}
+          shuffle={config.shuffle}
           onRestart={onRestart}
           onExit={() => go({ name: 'home' })}
         />
@@ -582,6 +589,16 @@ function GroupBar(p: {
   /** 끄는 손가락·마우스 — 왼쪽 버튼·첫 손가락만 */
   const dragId = useRef<number | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  // 진행바 폭 — 좁은 구간은 이름을 숨긴다 (겹치거나 '적입…' 처럼 잘려 헷갈리지 않게, 끌면 위에 이름이 뜬다)
+  const [barW, setBarW] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setBarW(el.clientWidth))
+    ro.observe(el)
+    setBarW(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
   useEffect(() => {
     if (p.focusOnMount) ref.current?.focus()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -609,6 +626,8 @@ function GroupBar(p: {
       aria-valuemax={p.segs.length}
       aria-valuenow={selIdx + 1}
       aria-valuetext={`${p.segs[selIdx]?.label} — ${p.segs[selIdx]?.desc}`}
+      // 마우스 기본 동작(글자 선택·진행바로 포커스 이동)을 막는다 — 치던 입력창 포커스 유지
+      onMouseDown={(e) => e.preventDefault()}
       onPointerDown={(e) => {
         if (e.button !== 0 || !e.isPrimary) return
         e.preventDefault() // 입력창 포커스 유지
@@ -669,12 +688,12 @@ function GroupBar(p: {
             style={{ left: pct(sg.left), width: pct(sg.width) }}
             title={`${sg.label} — ${sg.desc}`}
           >
-            {sg.short}
+            {barW === 0 || sg.width * barW >= Math.max(24, [...sg.short].reduce((n, c) => n + (c < '\u0100' ? 7 : 11), 0)) ? sg.short : ''}
           </span>
         ))}
       </div>
       {tip && (
-        <div className={s.gtip} style={{ left: `clamp(80px, ${pct(tip.left + tip.width / 2)}, calc(100% - 80px))` }}>
+        <div className={s.gtip}>
           <b>{tip.label}</b>부터 · {tip.desc}
         </div>
       )}
@@ -737,6 +756,8 @@ function ResultPanel(props: {
   /** 흐르기 모드였을 때만 '페이스 기준' 줄 — 전부 보기에선 불러준 분량이란 게 없다 */
   showPace: boolean
   punct: boolean
+  /** 섞기를 켰나 — 다시 하기 버튼 문구 */
+  shuffle: boolean
   onRestart(): void
   onExit(): void
 }) {
@@ -802,7 +823,7 @@ function ResultPanel(props: {
         </p>
         <div className={s.resultBtns}>
           <button className="primary" disabled={!armed} onClick={props.onRestart}>
-            다시 하기 (새로 섞기)
+            {props.shuffle ? '다시 하기 (새로 섞기)' : '다시 하기'}
           </button>
           <button disabled={!armed} onClick={props.onExit}>
             가이드로

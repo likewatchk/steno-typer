@@ -476,7 +476,7 @@ describe('응용약어 12~18단계', () => {
     await act(async () => {
       root.render(<App />)
     })
-    expect(text()).toContain('응용약어연습 12~18단계')
+    expect(text()).toContain('응용약어연습 1 · 12~18단계')
     const row = [...container.querySelectorAll('[aria-label="약어 구간"] button')].find((b) => b.textContent?.startsWith('이라고'))!
     act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(loadSj().from).toBe(9)
@@ -510,7 +510,7 @@ describe('소리자바 가이드', () => {
     await act(async () => {
       root.render(<App />)
     })
-    expect(text()).toContain('기본자리연습 1~11단계')
+    expect(text()).toContain('기본자리연습 · 1~11단계')
     const step3 = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('아랫줄 초성'))!
     act(() => step3.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     const startBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '3단계 연습 시작')!

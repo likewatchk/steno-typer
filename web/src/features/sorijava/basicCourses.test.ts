@@ -9,10 +9,11 @@ function allowedUpTo(table: Record<number, string>, stage: number): Set<string> 
 }
 
 describe('기본자리 코스 데이터', () => {
-  it('1~10단계 + 11단계 총정리 + 12~18단계 응용약어, 기본자리 단계는 항목이 비어 있지 않다', () => {
-    expect(BASIC_STAGES.map((s) => s.no)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
+  it('1~10단계 + 11단계 총정리 + 12~32단계 응용약어 + 33단계 속도향상, 기본자리 단계는 항목이 비어 있지 않다', () => {
+    expect(BASIC_STAGES.map((s) => s.no)).toEqual(Array.from({ length: 33 }, (_, i) => i + 1))
     expect(BASIC_STAGES.filter((s) => s.drills).map((s) => s.no)).toEqual([11])
-    expect(BASIC_STAGES.filter((s) => s.sections).map((s) => s.no)).toEqual([12, 13, 14, 15, 16, 17, 18])
+    expect(BASIC_STAGES.filter((s) => s.sections).map((s) => s.no)).toEqual(Array.from({ length: 22 }, (_, i) => i + 12))
+    expect(BASIC_STAGES.filter((s) => s.sentencesOnly).map((s) => s.no)).toEqual([33])
     for (const s of BASIC_STAGES.filter((st) => !st.drills && !st.sections)) {
       expect(s.bookWords.length).toBeGreaterThan(10)
       expect(s.extra.length, `${s.no}단계 추가 낱말 3배`).toBeGreaterThanOrEqual(s.bookWords.length * 3)

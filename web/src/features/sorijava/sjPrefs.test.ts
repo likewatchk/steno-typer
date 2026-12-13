@@ -17,9 +17,9 @@ describe('sjPrefs', () => {
       shuffle: true,
     })
     expect(sanitizeSj(null)).toEqual(DEFAULT_SJ)
-    // 18단계(응용약어)까지, 약어 고르기 값은 화이트리스트
+    // 33단계(속도향상)까지, 약어 고르기 값은 화이트리스트
     expect(sanitizeSj({ stage: 11 }).stage).toBe(11)
-    expect(sanitizeSj({ stage: 99 }).stage).toBe(18)
+    expect(sanitizeSj({ stage: 99 }).stage).toBe(33)
     expect(sanitizeSj({ pick: 'wa' }).pick).toBe('wa')
     expect(sanitizeSj({ pick: 's3' }).pick).toBe('s3')
     expect(sanitizeSj({ pick: 'nope' }).pick).toBe('all')
