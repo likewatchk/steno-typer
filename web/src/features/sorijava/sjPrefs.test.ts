@@ -17,9 +17,9 @@ describe('sjPrefs', () => {
       shuffle: true,
     })
     expect(sanitizeSj(null)).toEqual(DEFAULT_SJ)
-    // 11단계(총정리)까지, 약어 고르기 값은 화이트리스트
+    // 18단계(응용약어)까지, 약어 고르기 값은 화이트리스트
     expect(sanitizeSj({ stage: 11 }).stage).toBe(11)
-    expect(sanitizeSj({ stage: 99 }).stage).toBe(11)
+    expect(sanitizeSj({ stage: 99 }).stage).toBe(18)
     expect(sanitizeSj({ pick: 'wa' }).pick).toBe('wa')
     expect(sanitizeSj({ pick: 's3' }).pick).toBe('s3')
     expect(sanitizeSj({ pick: 'nope' }).pick).toBe('all')
@@ -30,6 +30,10 @@ describe('sjPrefs', () => {
     // 문자열 불리언은 양쪽 다 같은 규칙
     expect(sanitizeSj({ shuffle: 'false', cumulative: 'true' })).toMatchObject({ shuffle: false, cumulative: true })
     expect(sanitizeSj({ shuffle: 'maybe' }).shuffle).toBe(DEFAULT_SJ.shuffle)
+    // 시작 묶음 — 0~99 정수만
+    expect(sanitizeSj({ from: 6 }).from).toBe(6)
+    expect(sanitizeSj({ from: '4' }).from).toBe(4)
+    for (const bad of [-1, 2.5, 'x', 1000, null]) expect(sanitizeSj({ from: bad }).from).toBe(0)
     expect(sanitizeSj({ minutes: 5, cumulative: true, shuffle: false, reveal: 'all' })).toMatchObject({
       minutes: 5,
       cumulative: true,

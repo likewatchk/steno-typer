@@ -17,6 +17,8 @@ export interface SjConfig {
   reveal: 'flow' | 'all'
   /** 총정리(11단계) 약어 고르기 — 'all' · 's{n}'(교재 n단계 묶음) · 약어 id */
   pick: AbbrPick
+  /** 묶음 단계(11단계~)의 시작 묶음 번호 — 연습 화면 진행바로 고른다. 0 = 처음부터 */
+  from: number
 }
 
 export const TASU_MIN = 10
@@ -31,6 +33,7 @@ export const DEFAULT_SJ: SjConfig = {
   minutes: 'all',
   reveal: 'flow',
   pick: PICK_ALL,
+  from: 0,
 }
 
 const KEY = 'steno-sj-prefs'
@@ -50,6 +53,7 @@ export function sanitizeSj(raw: unknown): SjConfig {
   const bool = (x: unknown, dflt: boolean) => (typeof x === 'boolean' ? x : x === 'true' ? true : x === 'false' ? false : dflt)
   const stage = num(v.stage)
   const minutes = num(v.minutes)
+  const from = num(v.from)
   return {
     stage: Number.isFinite(stage) ? Math.min(BASIC_STAGES.length, Math.max(1, Math.round(stage))) : DEFAULT_SJ.stage,
     part: PARTS.includes(v.part as CoursePart) ? (v.part as CoursePart) : DEFAULT_SJ.part,
@@ -59,6 +63,8 @@ export function sanitizeSj(raw: unknown): SjConfig {
     minutes: v.minutes === 'all' ? 'all' : (MINUTES_CHOICES as readonly unknown[]).includes(minutes) ? (minutes as Minutes) : DEFAULT_SJ.minutes,
     reveal: v.reveal === 'all' ? 'all' : 'flow',
     pick: isValidPick(v.pick) ? v.pick : DEFAULT_SJ.pick,
+    // 없는 묶음 번호여도 본문 만들 때 처음부터로 돌아간다 — 여기선 범위만
+    from: Number.isInteger(from) && from >= 0 && from <= 99 ? from : DEFAULT_SJ.from,
   }
 }
 

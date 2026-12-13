@@ -10,11 +10,23 @@ import App from '../../app/App.tsx'
 import { useApp } from '../../app/store.ts'
 import { ABBR_DRILLS } from './abbrReview.ts'
 import { BASIC_STAGES, buildSessionItems } from './basicCourses.ts'
-import type { SjConfig } from './sjPrefs.ts'
+import { DEFAULT_SJ, loadSj, saveSj, type SjConfig } from './sjPrefs.ts'
 import s from './SjPractice.module.css'
 
 let container: HTMLDivElement
 let root: Root
+
+// Node 내장 localStorage(파일 없이는 쓸 수 없음)가 jsdom 것을 가린다 — 설정 기억을 시험하려고 메모리 저장소로
+const mem = new Map<string, string>()
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, String(v)),
+    removeItem: (k: string) => void mem.delete(k),
+    clear: () => mem.clear(),
+  },
+})
 
 const CFG: SjConfig = {
   stage: 1,
@@ -25,9 +37,11 @@ const CFG: SjConfig = {
   minutes: 1,
   reveal: 'all',
   pick: 'all',
+  from: 0,
 }
 
 beforeEach(async () => {
+  mem.clear()
   ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -323,6 +337,171 @@ describe('11단계 기본약어 총정리', () => {
     act(() => startBtn.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     const sc = useApp.getState().screen
     expect(sc.name === 'sjPractice' && sc.config.stage === 11 && sc.config.pick === 'wa').toBe(true)
+  })
+})
+
+describe('진행바로 시작 주제 고르기 (묶음 단계)', () => {
+  const REVIEW: SjConfig = { ...CFG, stage: 11, part: 'abbr', pick: 'all', minutes: 'all', shuffle: false }
+  const slider = () => container.querySelector('[role="slider"]') as HTMLElement
+  const firstLine = () => container.querySelector('[data-testid="sj-target"]')!.textContent!
+  const key = (k: string) => act(() => slider().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })))
+  const firstOf = (stage: number) => ABBR_DRILLS.find((d) => d.stage === stage)!.sentences[0]
+
+  it('11단계 — 진행바가 1~10단계 구간, 치기 전엔 바로 그 주제부터 (10단계까지만), 고른 주제는 기억', async () => {
+    saveSj(REVIEW) // 가이드에서 시작하면 설정이 먼저 저장된다
+    await open(REVIEW)
+    expect(slider()).toBeTruthy()
+    expect(slider().getAttribute('aria-valuemax')).toBe('10')
+    expect(firstLine().startsWith(firstOf(1))).toBe(true)
+    key('ArrowRight')
+    await frames()
+    expect(firstLine().startsWith(firstOf(2))).toBe(true)
+    key('End')
+    await frames()
+    expect(firstLine().startsWith(firstOf(10))).toBe(true)
+    // 10단계부터면 10단계 문장만 — 앞 단계로 되돌아가지 않는다
+    const tenAll = ABBR_DRILLS.filter((d) => d.stage === 10).flatMap((d) => d.sentences)
+    expect(firstLine()).toBe(tenAll.join(' '))
+    expect(loadSj().from).toBe(10)
+    key('Home')
+    await frames()
+    expect(firstLine().startsWith(firstOf(1))).toBe(true)
+    expect(loadSj().from).toBe(0)
+  })
+
+  it('치는 중에 고르면 확인을 받는다 — 계속 치기는 그대로, 다시 시작은 그 주제부터 새로', async () => {
+    await open(REVIEW)
+    await typeAll(firstOf(1).slice(0, 3))
+    key('ArrowRight')
+    await frames()
+    const ask = () => container.querySelector('[role="alertdialog"]')
+    expect(ask()?.textContent).toContain('2단계부터 다시 시작할까요?')
+    const btn = (label: string) => [...ask()!.querySelectorAll('button')].find((b) => b.textContent === label)!
+    act(() => btn('계속 치기').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(ask()).toBeNull()
+    expect(container.querySelector('textarea')!.value).toBe(firstOf(1).slice(0, 3))
+    key('ArrowRight')
+    await frames()
+    act(() => btn('다시 시작').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    await frames()
+    expect(ask()).toBeNull()
+    expect(container.querySelector('textarea')!.value).toBe('')
+    expect(firstLine().startsWith(firstOf(2))).toBe(true)
+    expect(text()).toContain('첫 글자를 치면 시작')
+  })
+
+  it('키보드로 옮기면 진행바가 포커스를 지켜 연달아 옮길 수 있다, 끝에서 더 눌러도 그대로', async () => {
+    await open(REVIEW)
+    const keyOnActive = (k: string) =>
+      act(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })))
+    slider().focus()
+    keyOnActive('ArrowRight')
+    await frames()
+    expect(document.activeElement?.getAttribute('role')).toBe('slider')
+    keyOnActive('ArrowRight')
+    await frames()
+    expect(firstLine().startsWith(firstOf(3))).toBe(true)
+    keyOnActive('Home')
+    await frames()
+    keyOnActive('ArrowLeft') // 처음에서 더 왼쪽 — 아무 일 없음
+    await frames()
+    expect(firstLine().startsWith(firstOf(1))).toBe(true)
+    // 진행바에 포커스가 있다는 걸 알리고, 글자를 치기 시작하면 입력창으로 넘긴다
+    expect(text()).toContain('입력 포커스가 풀렸습니다')
+    keyOnActive('가')
+    expect(document.activeElement?.tagName).toBe('TEXTAREA')
+    // 치는 중에도 끝에서 더 누르면 묻지 않는다
+    await typeAll(firstOf(1).slice(0, 2))
+    key('Home')
+    await frames()
+    expect(container.querySelector('[role="alertdialog"]')).toBeNull()
+  })
+
+  it('묻는 중 Esc 는 질문만 닫고 계속 칠 수 있다 · 되돌아오면 질문 취소', async () => {
+    await open(REVIEW)
+    await typeAll(firstOf(1).slice(0, 3))
+    key('ArrowRight')
+    await frames()
+    expect(container.querySelector('[role="alertdialog"]')).toBeTruthy()
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    await frames()
+    expect(container.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(text()).not.toContain('연습 결과')
+    key('ArrowRight')
+    await frames()
+    expect(container.querySelector('[role="alertdialog"]')).toBeTruthy()
+    key('ArrowLeft')
+    await frames()
+    expect(container.querySelector('[role="alertdialog"]')).toBeNull()
+    // 묻는 중 그만하기 → 질문은 사라지고 결과
+    key('ArrowRight')
+    await frames()
+    const stop = [...container.querySelectorAll('button')].find((b) => b.textContent === '그만하기')!
+    act(() => stop.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    await frames()
+    expect(container.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(slider().getAttribute('aria-valuenow')).toBe('1')
+  })
+
+  it('묶음이 하나뿐이면(약어 하나 고르기) 보통 진행바', async () => {
+    await open({ ...REVIEW, pick: 'wa' })
+    expect(slider()).toBeNull()
+  })
+
+  it('가이드 — 고른 시작 주제를 보여 주고 처음부터로 되돌릴 수 있다, 단계를 바꾸면 처음부터', async () => {
+    saveSj({ ...DEFAULT_SJ, stage: 11, from: 6 })
+    await act(async () => {
+      root.render(<App />)
+    })
+    expect(text()).toContain('6단계부터 끝까지')
+    const reset = [...container.querySelectorAll('button')].find((b) => b.textContent === '처음부터')!
+    act(() => reset.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(text()).toContain('처음(1단계)부터')
+    expect(loadSj().from).toBe(0)
+    saveSj({ ...DEFAULT_SJ, stage: 11, from: 6 })
+    act(() => root.unmount())
+    root = createRoot(container)
+    await act(async () => {
+      root.render(<App />)
+    })
+    const step3 = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('아랫줄 초성'))!
+    act(() => step3.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(loadSj().from).toBe(0)
+  })
+})
+
+describe('응용약어 12~18단계', () => {
+  it('가이드 — 약어 목록을 누르면 그 약어부터, 연습 화면 진행바는 약어 구간', async () => {
+    saveSj({ ...DEFAULT_SJ, stage: 12, part: 'sentences', shuffle: false, minutes: 'all', reveal: 'all' })
+    await act(async () => {
+      root.render(<App />)
+    })
+    expect(text()).toContain('응용약어연습 12~18단계')
+    const row = [...container.querySelectorAll('[aria-label="약어 구간"] button')].find((b) => b.textContent?.startsWith('이라고'))!
+    act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(loadSj().from).toBe(9)
+    expect(text()).toContain("'이라고'부터 끝까지")
+    expect(text()).toContain("강조된 글쇠가 '이라고' 타법입니다")
+    const startBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '12단계 연습 시작')!
+    await act(async () => {
+      startBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const sl = container.querySelector('[role="slider"]')!
+    expect(sl.getAttribute('aria-valuemax')).toBe('9')
+    expect(sl.getAttribute('aria-valuetext')).toContain('이라고')
+    const s12 = BASIC_STAGES.find((st) => st.no === 12)!
+    const last = s12.sections![8].sentences
+    expect(container.querySelector('[data-testid="sj-target"]')!.textContent).toBe(last.join(' '))
+    expect(text()).toContain('12단계 조사')
+    expect(text()).toContain('· 문장')
+  })
+
+  it('부호까지 채점 — 예시 낱말 범위에서도 이다. 의 마침표를 빠뜨리면 탈자', async () => {
+    await open({ ...CFG, stage: 12, part: 'words', shuffle: false, minutes: 'all', from: 4 })
+    // 4번째 구간 '이다.' — 신이다. 섬이다. …
+    await typeAll('신이다 섬')
+    expect(count(s.miss)).toBe(1)
+    expect(text()).toContain('약어 이다. — 초성 ㉿ + 중성 ㅣ + 종성 ㅂ')
   })
 })
 

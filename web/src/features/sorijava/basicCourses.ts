@@ -1,8 +1,9 @@
 /**
- * 소리자바 기본자리연습 1~11단계 코스 데이터.
+ * 소리자바 기본자리연습 1~11단계 + 응용약어연습 12~18단계 코스 데이터.
  *
  * 출처: 소리자바 기본자리 교재 1~10단계 (p38~111). 11단계는 교재 p109~110 '기본약어 총정리' 표의
- * 약어마다 문장 10개 (abbrReview.ts).
+ * 약어마다 문장 10개 (abbrReview.ts). 12~18단계는 교재 제4장 응용약어연습 1 (appliedCourses.ts).
+ * 11단계~는 본문이 묶음(진행바 구간) 순서로 이어지고, 연습 화면 진행바로 시작 묶음(from)을 고른다.
  * - book*  : 교재에 실린 기본자리·약어·문장 연습 그대로
  * - extra  : 단계 취지에 맞춰 추가한 낱말 — 그 단계까지 배운 자리만으로 칠 수 있고,
  *            그 단계에서 새로 배운 자리를 최소 하나 쓴다 (basicCourses.test.ts 가 검증)
@@ -16,8 +17,27 @@ export interface SjItem {
   h?: string
   /** 힌트에 보일 약어 이름 — 없으면 t (약어 낱말 자체). 총정리 문장은 문장이 길어 약어만 */
   k?: string
-  /** 총정리: 이 약어를 배운 교재 단계 — 본문을 단계 순서로 늘어놓는 기준 */
+  /** 묶음 번호 — 본문을 묶음 순서로 늘어놓고 진행바 구간을 나누는 기준 (11단계: 배운 교재 단계, 12단계~: 약어 구간) */
   g?: number
+}
+
+/** 응용약어 단계의 구간 — 약어(또는 숫자 주제) 하나 */
+export interface StageSection {
+  /** 저장·테스트용 — 바꾸지 말 것 */
+  id: string
+  /** 약어 (표기) */
+  label: string
+  /** 타법 */
+  h: string
+  keys: KeyRef[]
+  /** 예시 낱말 — 교재 낱말 먼저, 그 뒤 추가 */
+  words: string[]
+  /** 교재 예시 낱말 수 (words 앞쪽) */
+  book: number
+  /** 약어 연습 — 교재 '약자를 각각 20번 이상' (약어 단독 또는 가장 짧은 꼴) */
+  drill: string[]
+  /** 문장 — 교재 ◇ 문장 먼저, 그 뒤 추가 */
+  sentences: string[]
 }
 
 export interface KeyRef {
@@ -45,6 +65,8 @@ export interface BasicStage {
   sentences: string[]
   /** 총정리 단계 — 약어별 문장 묶음. 있으면 범위(낱말·약어·문장)·누적 대신 약어 고르기 */
   drills?: AbbrDrill[]
+  /** 응용약어 단계 — 약어 구간. 있으면 낱말·약어·문장이 구간에서 나오고, 본문은 구간 순서 */
+  sections?: StageSection[]
 }
 
 // ---- 자리 허용 집합 (누적) — 추가 낱말 검증 + 키보드 강조의 근거 ----
@@ -68,6 +90,7 @@ export const NEW_JONG: Record<number, string> = {
 }
 
 import { ABBR_DRILLS, PICK_ALL, drillsFor, type AbbrDrill, type AbbrPick } from './abbrReview.ts'
+import { APPLIED_STAGES } from './appliedCourses.ts'
 import { EXTRA_WORDS } from './basicExtra.ts'
 import { isScored, type ScoreOpts } from './liveAlign.ts'
 
@@ -432,11 +455,25 @@ export const BASIC_STAGES: BasicStage[] = [
     sentences: [],
     drills: ABBR_DRILLS,
   },
+  ...APPLIED_STAGES,
 ]
+
+/** 응용약어 첫 단계 — 누적은 응용약어 단계끼리만 */
+export const FIRST_APPLIED = 12
 
 /** 총정리 단계인가 — 범위 고르기·누적이 없다 */
 export function isReviewStage(stage: BasicStage | undefined): boolean {
   return !!stage?.drills
+}
+
+/** 응용약어 단계인가 — 약어가 부호를 포함하므로 늘 부호까지 채점 */
+export function isAppliedStage(stage: BasicStage | undefined): boolean {
+  return !!stage?.sections
+}
+
+/** 본문이 묶음(진행바 구간)으로 나뉘는 단계인가 — 총정리·응용약어 */
+export function isGroupedStage(stage: BasicStage | undefined): boolean {
+  return isReviewStage(stage) || isAppliedStage(stage)
 }
 
 /** 실제로 쓰는 범위 — 총정리 단계는 늘 약어(부호까지 채점) */
@@ -453,14 +490,36 @@ export const PART_LABEL: Record<CoursePart, string> = {
   mix: '전부 섞기',
 }
 
+/** 범위 이름 — 응용약어 단계의 낱말은 자리 연습이 아니라 약어가 든 예시 낱말 */
+export function partLabel(stageNo: number, part: CoursePart): string {
+  if (part === 'words' && stageNo >= FIRST_APPLIED) return '예시 낱말'
+  return PART_LABEL[part]
+}
+
 /** 총정리 문장 항목 — 힌트에 배운 단계를 붙여 '몇 단계 복습 중' 인지 보이게 */
 function drillItems(d: AbbrDrill): SjItem[] {
   return d.sentences.map((t) => ({ t, h: `${d.stage}단계 · ${d.h}`, k: d.label, g: d.stage }))
 }
 
+/** 응용약어 구간 항목 — 힌트는 그 구간 약어의 타법 */
+function sectionItems(sec: StageSection, part: CoursePart, g: number): SjItem[] {
+  const mk = (t: string): SjItem => ({ t, h: sec.h, k: sec.label, g })
+  switch (part) {
+    case 'words':
+      return sec.words.map(mk)
+    case 'abbr':
+      return sec.drill.map(mk)
+    case 'sentences':
+      return sec.sentences.map(mk)
+    case 'mix':
+      return [...sec.words, ...sec.drill, ...sec.sentences].map(mk)
+  }
+}
+
 /** 한 단계의 연습 항목 — part 별. 총정리 단계는 고른 약어(pick)의 문장 */
 export function stageItems(stage: BasicStage, part: CoursePart, pick: AbbrPick = PICK_ALL): SjItem[] {
   if (stage.drills) return drillsFor(pick).flatMap(drillItems)
+  if (stage.sections) return stage.sections.flatMap((sec, i) => sectionItems(sec, part, i + 1))
   const words = [...stage.bookWords, ...stage.extra].map((t) => ({ t }))
   const sents = stage.sentences.map((t) => ({ t }))
   switch (part) {
@@ -494,15 +553,20 @@ export interface BuildOptions {
   targetSyllables: number | 'all'
   /** 총정리 단계의 약어 고르기 */
   pick?: AbbrPick
+  /** 묶음 단계: 이 묶음 번호(g)부터 끝까지만 — 0 이면 처음부터 */
+  from?: number
   rand?: () => number
 }
 
 /** 분량 하한 — 아주 낮은 자수·짧은 시간에도 연습이 성립하게 */
 export const MIN_SYLLABLES = 30
 
-/** 약어(부호) 연습은 마침표·쉼표 자체가 연습 대상 — 부호도 채점·분량에 넣는다 */
-export function scoreOptsFor(part: CoursePart): ScoreOpts {
-  return { punct: part === 'abbr' }
+/**
+ * 약어(부호) 연습은 마침표·쉼표 자체가 연습 대상 — 부호도 채점·분량에 넣는다.
+ * 응용약어 단계는 '이다.'·'습니까?'·'(1)' 처럼 부호가 약어의 일부라 범위와 상관없이 늘 부호까지.
+ */
+export function scoreOptsFor(part: CoursePart, stageNo = 0): ScoreOpts {
+  return { punct: part === 'abbr' || stageNo >= FIRST_APPLIED }
 }
 
 /** 채점 단위 수 (채점과 같은 셈법 — 공백 제외, 부호는 옵션) */
@@ -533,15 +597,12 @@ export function buildSessionItems(o: BuildOptions): SjItem[] {
   const cur = BASIC_STAGES.find((s) => s.no === o.stage)
   if (!cur) return []
   const part = effectivePart(o.stage, o.part)
+  const opts = scoreOptsFor(part, o.stage)
+  if (isGroupedStage(cur)) return buildGrouped(stageGroups(cur, part, o.pick, o.cumulative), o, opts, rand)
   const own = stageItems(cur, part, o.pick)
   if (own.length === 0) return []
-  // 총정리는 그 자체가 1~10단계 전부 — 누적 없음
   const prev =
-    o.cumulative && o.stage > 1 && !cur.drills
-      ? BASIC_STAGES.filter((s) => s.no < o.stage).flatMap((s) => stageItems(s, part))
-      : []
-  const opts = scoreOptsFor(part)
-  if (cur.drills) return buildReview(own, o, opts, rand)
+    o.cumulative && o.stage > 1 ? BASIC_STAGES.filter((s) => s.no < o.stage).flatMap((s) => stageItems(s, part)) : []
   // 전부 = 한 바퀴 (현재 단계 전부 + 누적이면 앞 단계에서 같은 수만큼)
   if (o.targetSyllables === 'all') {
     const pool = prev.length > 0 ? [...own, ...shuffle(prev, rand).slice(0, own.length)] : own
@@ -589,52 +650,107 @@ function roundRobin(group: SjItem[], n: number, rand: (() => number) | null): Sj
   return out
 }
 
-/** 단계 묶음으로 나누기 (g 순서 유지) */
-function byGroup(items: SjItem[]): SjItem[][] {
-  const map = new Map<number, SjItem[]>()
-  for (const it of items) {
-    const g = it.g ?? 0
-    if (!map.has(g)) map.set(g, [])
-    map.get(g)!.push(it)
-  }
-  return [...map.keys()].sort((a, b) => a - b).map((g) => map.get(g)!)
+/** 묶음 — 진행바 구간 하나 (11단계: 교재 단계 묶음, 12단계~: 약어 구간 + 누적이면 '복습') */
+export interface StageGroup {
+  /** 묶음 번호 = 항목의 g */
+  g: number
+  /** 진행바 아래 짧은 이름 */
+  short: string
+  /** 이름 (시작 위치 표시) */
+  label: string
+  /** 설명 — 그 묶음의 약어·타법 */
+  desc: string
+  items: SjItem[]
+  /** 있으면 items 에서 이만큼만 (누적 복습 표본) */
+  sample?: number
 }
 
 /**
- * 총정리 본문 — 1단계 약어 → 10단계 약어 차례로 복습. 섞기는 단계 묶음 안에서만.
- * 분량이 한 바퀴보다 적으면 각 묶음에서 같은 비율로 덜어 내 끝 단계까지 고루 닿게 하고,
- * 많으면 한 바퀴를 (매번 새로 섞어) 이어 붙인다.
+ * 묶음 단계의 묶음 목록 (순서대로). 총정리는 고른 약어(pick)의 교재 단계 묶음,
+ * 응용약어는 약어 구간 — 누적이면 앞 응용약어 단계에서 이 단계 항목 수만큼 뽑는 '복습' 묶음을 끝에 붙인다.
  */
-function buildReview(own: SjItem[], o: BuildOptions, opts: ScoreOpts, rand: () => number): SjItem[] {
-  const groups = byGroup(own)
-  const round = () => groups.flatMap((g) => (o.shuffle ? shuffle(g, rand) : g.slice()))
-  if (o.targetSyllables === 'all') return round()
-  const target = Number.isNaN(o.targetSyllables) ? 1 : Math.max(1, o.targetSyllables)
-  const roundSyl = own.reduce((n, it) => n + syllableCount(it.t, opts), 0)
-  if (target < roundSyl) {
-    // 묶음마다 같은 비율(최소 1문장)로 덜어 내되, 묶음 안 약어들을 돌아가며 뽑아 약어가 고루 나오게
-    const ratio = target / roundSyl
-    // 묶음별 뽑는 순서(약어 돌아가며)를 먼저 정하고 앞에서부터 quota 만큼 — 모자라면 묶음마다 하나씩 더
-    const orders = groups.map((g) => roundRobin(g, g.length, o.shuffle ? rand : null))
-    const quotas = groups.map((g) => Math.max(1, Math.ceil(g.length * ratio)))
-    const sylOf = (q: number[]) =>
-      orders.reduce((n, ord, i) => n + ord.slice(0, q[i]).reduce((m, it) => m + syllableCount(it.t, opts), 0), 0)
-    for (let i = 0; sylOf(quotas) < target && quotas.some((q, k) => q < orders[k].length); i = (i + 1) % quotas.length) {
-      if (quotas[i] < orders[i].length) quotas[i]++ // 묶음을 돌아가며 하나씩 — 목표를 크게 넘기지 않게
-    }
-    return orders.flatMap((ord, i) => {
-      const picked = ord.slice(0, quotas[i])
-      return o.shuffle ? shuffle(picked, rand) : picked
+export function stageGroups(stage: BasicStage, part: CoursePart, pick: AbbrPick = PICK_ALL, cumulative = false): StageGroup[] {
+  if (stage.drills) {
+    const ds = drillsFor(pick)
+    return [...new Set(ds.map((d) => d.stage))].map((n) => {
+      const mine = ds.filter((d) => d.stage === n)
+      return {
+        g: n,
+        short: String(n),
+        label: `${n}단계`,
+        desc: mine.map((d) => d.label).join(' · '),
+        items: mine.flatMap(drillItems),
+      }
     })
   }
-  const out: SjItem[] = []
-  let total = 0
-  while (total < target && out.length < MAX_ITEMS) {
-    for (const it of round()) {
-      out.push(it)
-      total += syllableCount(it.t, opts)
-      if (total >= target || out.length >= MAX_ITEMS) break
-    }
+  if (!stage.sections) return []
+  const groups: StageGroup[] = stage.sections
+    .map((sec, i) => ({ g: i + 1, short: sec.label, label: `'${sec.label}'`, desc: sec.h, items: sectionItems(sec, part, i + 1) }))
+    .filter((gr) => gr.items.length > 0)
+  const prevStages = BASIC_STAGES.filter((s) => s.sections && s.no >= FIRST_APPLIED && s.no < stage.no)
+  const g = stage.sections.length + 1
+  const items = cumulative ? prevStages.flatMap((s) => stageItems(s, part).map((it) => ({ ...it, h: `${s.no}단계 · ${it.h}`, g }))) : []
+  const own = groups.reduce((n, gr) => n + gr.items.length, 0)
+  if (items.length > 0 && own > 0) {
+    groups.push({
+      g,
+      short: '복습',
+      label: '앞 단계 복습',
+      desc: `${prevStages.length === 1 ? prevStages[0].no : `${prevStages[0].no}~${stage.no - 1}`}단계에서 섞어서`,
+      items,
+      sample: Math.min(items.length, own),
+    })
   }
-  return out
+  return groups
+}
+
+/** 묶음의 한 바퀴 분량 (채점 단위) — 진행바 구간 너비 */
+export function groupSyllables(gr: StageGroup, opts: ScoreOpts): number {
+  const sum = gr.items.reduce((n, it) => n + syllableCount(it.t, opts), 0)
+  if (gr.sample === undefined || gr.items.length === 0) return sum
+  return Math.round((sum / gr.items.length) * gr.sample)
+}
+
+/**
+ * 묶음 단계 본문 — 묶음 순서대로 (11단계: 1→10단계 차례로 복습). 섞기는 묶음 안에서만.
+ * from 이 있으면 그 묶음부터 끝까지만 (진행바로 고른 시작 주제).
+ * 분량을 정하면 각 묶음에서 같은 비율로 덜거나(모자라면) 더 돌려(넘치면) — 묶음마다 한 덩어리로 이어져
+ * 진행바 구간과 본문 위치가 맞는다. 묶음 안에서는 약어(k)를 돌아가며 뽑아 고루 나오게.
+ */
+function buildGrouped(all: StageGroup[], o: BuildOptions, opts: ScoreOpts, rand: () => number): SjItem[] {
+  let groups = o.from ? all.filter((gr) => gr.g >= o.from!) : all
+  if (groups.every((gr) => gr.items.length === 0)) groups = all // 없는(또는 빈) 시작 묶음은 처음부터
+  // 누적 복습은 실제로 칠 이 단계 항목 수만큼 — 뒤쪽 약어부터 시작해도 복습이 본문을 덮지 않게 (절반 이하)
+  const ownKept = groups.reduce((n, gr) => n + (gr.sample === undefined ? gr.items.length : 0), 0)
+  const pools = groups.map((gr) =>
+    gr.sample !== undefined ? shuffle(gr.items, rand).slice(0, ownKept > 0 ? Math.min(gr.sample, ownKept) : gr.sample) : gr.items,
+  )
+  if (pools.every((p) => p.length === 0)) return []
+  if (o.targetSyllables === 'all') return pools.flatMap((p) => (o.shuffle ? shuffle(p, rand) : p.slice()))
+  const target = Number.isNaN(o.targetSyllables) ? 1 : Math.max(1, o.targetSyllables)
+  const roundSyl = pools.reduce((n, p) => n + p.reduce((m, it) => m + syllableCount(it.t, opts), 0), 0)
+  const ratio = target / Math.max(1, roundSyl)
+  const perGroupCap = Math.ceil(MAX_ITEMS / pools.length)
+  // 묶음별 뽑는 순서 — 약어 돌아가며 한 바퀴씩, 모자라면 (새로 섞어) 한 바퀴 더
+  const orders = pools.map((p) => roundRobin(p, p.length, o.shuffle ? rand : null))
+  const extend = (i: number, q: number) => {
+    while (orders[i].length < q && pools[i].length > 0) orders[i].push(...roundRobin(pools[i], pools[i].length, o.shuffle ? rand : null))
+  }
+  const quotas = pools.map((p, i) => {
+    const q = p.length === 0 ? 0 : Math.min(perGroupCap, Math.max(1, Math.ceil(p.length * ratio)))
+    extend(i, q)
+    return q
+  })
+  let total = orders.reduce((n, ord, i) => n + ord.slice(0, quotas[i]).reduce((m, it) => m + syllableCount(it.t, opts), 0), 0)
+  // 모자라면 묶음을 돌아가며 하나씩 — 목표를 크게 넘기지 않게
+  for (let i = 0, guard = 0; total < target && guard < MAX_ITEMS; i = (i + 1) % pools.length, guard++) {
+    if (pools[i].length === 0 || quotas[i] >= perGroupCap) continue
+    extend(i, quotas[i] + 1)
+    total += syllableCount(orders[i][quotas[i]].t, opts)
+    quotas[i]++
+  }
+  return orders.flatMap((ord, i) => {
+    const picked = ord.slice(0, quotas[i])
+    return o.shuffle ? shuffle(picked, rand) : picked
+  })
 }

@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { decomposeSyllable } from '../../lib/hangul.ts'
 import { ABBR_DRILLS, DRILL_GROUPS, drillsFor, isValidPick, pickOfStage } from './abbrReview.ts'
 import { ROW_BUDGET_BYTES, maxTypedFor } from './liveAlign.ts'
-import { BASIC_STAGES, NEW_CHO, NEW_JONG, NEW_JUNG, buildSessionItems, scoreOptsFor, syllableCount } from './basicCourses.ts'
+import {
+  BASIC_STAGES,
+  NEW_CHO,
+  NEW_JONG,
+  NEW_JUNG,
+  buildSessionItems,
+  effectivePart,
+  scoreOptsFor,
+  stageGroups,
+  syllableCount,
+} from './basicCourses.ts'
 
 function allowedUpTo(table: Record<number, string>, stage: number): Set<string> {
   const set = new Set<string>()
@@ -198,6 +208,30 @@ describe('11단계 본문 — 차례로 복습', () => {
     }
   })
 
+  it('시작 주제(from) — 고른 단계 묶음부터 10단계까지만, 한 덩어리씩 차례로', () => {
+    const runs = (items: { g?: number }[]) => items.map((i) => i.g!).filter((g, k, a) => k === 0 || a[k - 1] !== g)
+    const all = buildSessionItems({ ...base, targetSyllables: 'all', from: 6, rand: seeded() })
+    expect(runs(all)).toEqual([6, 7, 8, 9, 10])
+    expect(all.length).toBe(DRILL_GROUPS.filter((g) => g.stage >= 6).reduce((n, g) => n + g.drills.length * 10, 0))
+    for (const target of [200, 6000]) {
+      const items = buildSessionItems({ ...base, targetSyllables: target, from: 6, rand: seeded() })
+      // 분량이 한 바퀴보다 많아도 묶음 순서가 되풀이되지 않는다 — 진행바 구간과 본문 위치가 맞게
+      expect(runs(items), `목표 ${target}`).toEqual([6, 7, 8, 9, 10])
+      const total = items.reduce((n, i) => n + syllableCount(i.t, scoreOptsFor('abbr')), 0)
+      expect(total).toBeGreaterThanOrEqual(target)
+    }
+    // 처음부터 · 없는 번호는 처음부터
+    expect(runs(buildSessionItems({ ...base, targetSyllables: 'all', from: 0 }))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(runs(buildSessionItems({ ...base, targetSyllables: 'all', from: 42 }))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  })
+
+  it('묶음 지도 — 고른 약어의 교재 단계 묶음', () => {
+    const st = BASIC_STAGES.find((s) => s.no === 11)!
+    expect(stageGroups(st, 'abbr').map((g) => g.label)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `${n}단계`))
+    expect(stageGroups(st, 'abbr', pickOfStage(4)).map((g) => g.g)).toEqual([4])
+    expect(stageGroups(st, 'abbr', 'wa').map((g) => g.desc)).toEqual(['와(과)'])
+  })
+
   it('약어 하나·단계 묶음 고르기', () => {
     const one = buildSessionItems({ ...base, targetSyllables: 'all', pick: 'seumnikka' })
     expect(one.length).toBe(10)
@@ -224,7 +258,8 @@ describe('실시간 채점 메모리', () => {
     for (const st of BASIC_STAGES) {
       for (const part of parts) {
         const items = buildSessionItems({ stage: st.no, part, cumulative: true, shuffle: false, targetSyllables: 'all' })
-        const m = items.reduce((n, i) => n + syllableCount(i.t, scoreOptsFor(part)), 0)
+        // 실제 채점과 같은 셈 — 총정리는 늘 약어, 응용약어는 늘 부호까지
+        const m = items.reduce((n, i) => n + syllableCount(i.t, scoreOptsFor(effectivePart(st.no, part), st.no)), 0)
         maxM = Math.max(maxM, m)
         const cap = maxTypedFor(m)
         expect(cap, `${st.no}단계 ${part} 원문 ${m}음절`).toBeGreaterThanOrEqual(m * 4)

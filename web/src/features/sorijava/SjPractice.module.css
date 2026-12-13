@@ -104,6 +104,111 @@
   background: var(--sj-pace);
 }
 
+/* 묶음 진행바 — 구간 = 주제. 누르거나 끌어 시작 주제를 고른다 */
+.gbar {
+  position: relative;
+  padding: 4px 0 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.gtrack {
+  position: relative;
+  height: 10px;
+  border-radius: 4px;
+}
+
+.gbar:focus-visible .gtrack {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.gseg {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  box-sizing: border-box;
+  border-right: 2px solid var(--bg-elev);
+  background: var(--border);
+}
+
+.gseg:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+/* 시작 위치 앞 — 이번 연습에서 건너뛴 묶음 */
+.gskip {
+  opacity: 0.4;
+}
+
+.gsegOn {
+  background: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.gfill {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  opacity: 0.9;
+  pointer-events: none;
+  transition: width 120ms linear;
+}
+
+.gtrack .progressPace {
+  top: -3px;
+  height: 16px;
+}
+
+.glabels {
+  position: relative;
+  height: 16px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.glabels span {
+  position: absolute;
+  top: 1px;
+  overflow: hidden;
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.glabelOn {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.gtip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px color-mix(in srgb, #000 18%, transparent);
+}
+
+.jumpAsk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 14px;
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+  font-size: 15px;
+}
+
 /* 따라 칠 본문 */
 .target {
   position: relative;

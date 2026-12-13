@@ -10,6 +10,8 @@
  *   늦어 "고쳐 쳤는데 반영이 안 된다"고 느낀다. 아직 맞을 수 있으면 잠정 정답(.tent), 완성형인데
  *   이미 틀렸으면 오자로 바로 보여 준다.
  * - 본문(수천 span)은 채점·위치가 바뀔 때만 다시 그린다. 시계 틱은 통계만 갱신.
+ * - 11단계~(묶음 단계)는 진행바가 주제 지도(GroupBar) — 누르거나 끌거나 ←/→ 로 시작 주제를 고르면
+ *   그 주제부터 끝까지로 본문을 새로 만든다. 치는 중이면 확인을 받는다. 고른 주제는 설정(from)에 기억.
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useApp } from '../../app/store.ts'
@@ -18,11 +20,15 @@ import StenoInput, { type StenoInputHandle } from '../typing/StenoInput.tsx'
 import { pickLabel } from './abbrReview.ts'
 import {
   BASIC_STAGES,
-  PART_LABEL,
+  FIRST_APPLIED,
   buildSessionItems,
   effectivePart,
+  groupSyllables,
+  isGroupedStage,
   isReviewStage,
+  partLabel,
   scoreOptsFor,
+  stageGroups,
   targetSyllablesFor,
   type SjItem,
 } from './basicCourses.ts'
@@ -37,7 +43,7 @@ import {
   type AlignResult,
   type ScoreOpts,
 } from './liveAlign.ts'
-import type { SjConfig } from './sjPrefs.ts'
+import { loadSj, saveSj, type SjConfig } from './sjPrefs.ts'
 import s from './SjPractice.module.css'
 
 /** 결과 패널이 뜬 직후 버튼 무시 시간 — 자동 완주 순간 치던 띄어쓰기·엔터가 버튼을 누르지 않게 */
@@ -57,9 +63,30 @@ interface Session {
   itemOfNorm: Int32Array
   /** 채점 인덱스 → 화면 글자 인덱스 */
   charOfNorm: Int32Array
+  /** 진행바 묶음 지도 — 단계의 묶음 전부(시작 위치 앞 묶음도 — 되돌아가 고를 수 있게). 2개 미만이면 보통 진행바 */
+  segs: BarSeg[]
+  /** 본문 안 묶음 구간 (채점 인덱스, 순서대로 한 덩어리씩) */
+  spans: Span[]
+}
+
+/** 진행바 구간 — 너비는 그 묶음 한 바퀴 분량에 비례 (0~1) */
+interface BarSeg {
+  g: number
+  short: string
+  label: string
+  desc: string
+  left: number
+  width: number
+}
+
+interface Span {
+  g: number
+  start: number
+  end: number
 }
 
 function makeSession(cfg: SjConfig): Session {
+  const stage = BASIC_STAGES.find((st) => st.no === cfg.stage)
   const part = effectivePart(cfg.stage, cfg.part)
   const items = buildSessionItems({
     stage: cfg.stage,
@@ -68,8 +95,9 @@ function makeSession(cfg: SjConfig): Session {
     shuffle: cfg.shuffle,
     targetSyllables: targetSyllablesFor(cfg.tasu, cfg.minutes),
     pick: cfg.pick,
+    from: cfg.from,
   })
-  const opts: ScoreOpts = scoreOptsFor(part)
+  const opts: ScoreOpts = scoreOptsFor(part, cfg.stage)
   const text = items.map((it) => it.t).join(' ')
   const t = buildTarget(text, opts)
   const wordOfChar = new Int32Array(t.chars.length)
@@ -96,7 +124,36 @@ function makeSession(cfg: SjConfig): Session {
       charOfNorm[n] = i
     }
   })
-  return { items, opts, chars: t.chars, normOf: t.normOf, norm: t.norm, wordOfChar, wordOfNorm, itemOfNorm, charOfNorm }
+  // 진행바 묶음 지도
+  const groups = stage && isGroupedStage(stage) ? stageGroups(stage, part, cfg.pick, cfg.cumulative) : []
+  const syl = groups.map((gr) => Math.max(1, groupSyllables(gr, opts)))
+  const sum = syl.reduce((a, b) => a + b, 0)
+  let left = 0
+  const segs: BarSeg[] = groups.map((gr, i) => {
+    const seg = { g: gr.g, short: gr.short, label: gr.label, desc: gr.desc, left, width: syl[i] / sum }
+    left += seg.width
+    return seg
+  })
+  const spans: Span[] = []
+  for (let n = 0; n < t.norm.length; n++) {
+    const g = items[itemOfNorm[n]]?.g ?? 0
+    const last = spans[spans.length - 1]
+    if (last && last.g === g) last.end = n + 1
+    else spans.push({ g, start: n, end: n + 1 })
+  }
+  return { items, opts, chars: t.chars, normOf: t.normOf, norm: t.norm, wordOfChar, wordOfNorm, itemOfNorm, charOfNorm, segs, spans }
+}
+
+/** 채점 위치 → 진행바 위치 (0~1) — 묶음 지도가 있으면 그 묶음 구간 안의 비율로 */
+function barX(sess: Session, n: number): number {
+  const m = sess.norm.length
+  if (sess.segs.length < 2 || sess.spans.length === 0) return m ? n / m : 0
+  const at = Math.min(Math.max(0, n), m)
+  const span = sess.spans.find((sp) => at < sp.end) ?? sess.spans[sess.spans.length - 1]
+  const seg = sess.segs.find((sg) => sg.g === span.g)
+  if (!seg) return m ? at / m : 0
+  const frac = Math.min(1, (at - span.start) / Math.max(1, span.end - span.start))
+  return seg.left + seg.width * frac
 }
 
 const EMPTY: AlignResult = { status: new Uint8Array(0), end: 0, ok: 0, sub: 0, miss: 0, ins: 0, typed: 0, tailExtra: false, lastJ: -1, capped: false }
@@ -135,14 +192,45 @@ function tasuOf(count: number, minutes: number): number {
 }
 
 export default function SjPractice({ config }: { config: SjConfig }) {
+  const [cfg, setCfg] = useState(config)
   const [round, setRound] = useState(0)
-  // 다시 하기 = 새로 섞은 본문으로 통째 리마운트
-  return <Run key={round} config={config} onRestart={() => setRound((r) => r + 1)} />
+  /** 키보드로 시작 주제를 옮겼으면 새 본문에서도 진행바에 포커스 — 연달아 ←/→ 로 옮길 수 있게 */
+  const [focusBar, setFocusBar] = useState(false)
+  // 다시 하기 = 새로 섞은 본문으로 통째 리마운트. 시작 주제 바꾸기도 같은 식으로 — 고른 묶음은 기억한다
+  return (
+    <Run
+      key={round}
+      config={cfg}
+      focusBar={focusBar}
+      onRestart={() => {
+        setFocusBar(false)
+        setRound((r) => r + 1)
+      }}
+      onJump={(from, byKey) => {
+        setCfg({ ...cfg, from })
+        // 저장된 설정은 그대로 두고 시작 묶음만 — 같은 단계·고르기일 때만 (다른 탭에서 바꾼 설정을 덮지 않게)
+        const saved = loadSj()
+        if (saved.stage === cfg.stage && saved.pick === cfg.pick) saveSj({ ...saved, from })
+        setFocusBar(byKey)
+        setRound((r) => r + 1)
+      }}
+    />
+  )
 }
 
 type Ended = { at: number; auto: boolean }
 
-function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void }) {
+function Run({
+  config,
+  focusBar,
+  onRestart,
+  onJump,
+}: {
+  config: SjConfig
+  focusBar: boolean
+  onRestart: () => void
+  onJump: (from: number, byKey: boolean) => void
+}) {
   const { go } = useApp.getState()
   const inputFontPx = useApp((st) => st.settings.inputFontPx)
   // 세션 본문은 state 로 한 번만 만든다 (섞기 결과와 채점기의 원문이 항상 같은 것을 가리키게)
@@ -159,7 +247,12 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [now, setNow] = useState(0)
   const [ended, setEnded] = useState<Ended | null>(null)
-  const [focusLost, setFocusLost] = useState(false)
+  // 키보드로 시작 주제를 옮긴 뒤엔 진행바가 포커스 — 입력창이 아니라는 걸 처음부터 알린다
+  const [focusLost, setFocusLost] = useState(focusBar)
+  /** 치는 중에 진행바로 고른 시작 묶음 — 확인을 받는다 */
+  const [jumpAsk, setJumpAsk] = useState<number | null>(null)
+  const jumpAskRef = useRef<number | null>(null)
+  jumpAskRef.current = jumpAsk
   const pendingRef = useRef(false)
   const startedRef = useRef<number | null>(null)
   const endedRef = useRef(false)
@@ -223,6 +316,7 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
     if (endedRef.current) return
     if (!auto) score(true) // 그만하기·Esc — 아직 반영 안 된 마지막 입력까지 채점
     endedRef.current = true
+    setJumpAsk(null)
     setEnded({ at: performance.now(), auto })
   }
 
@@ -230,7 +324,7 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
   useEffect(() => {
     const el = inputRef.current?.el()
     if (!el) return
-    el.focus()
+    if (!focusBar) el.focus() // 키보드로 시작 주제를 옮긴 뒤면 진행바가 포커스를 가진다 (GroupBar)
     const onEnd = () => onDirty()
     el.addEventListener('compositionend', onEnd)
     return () => el.removeEventListener('compositionend', onEnd)
@@ -248,6 +342,12 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      // 시작 주제 확인을 묻는 중이면 Esc 는 그 질문만 닫는다
+      if (jumpAskRef.current !== null && !endedRef.current) {
+        setJumpAsk(null)
+        inputRef.current?.focus()
+        return
+      }
       if (endedRef.current) go({ name: 'home' })
       else if (startedRef.current !== null) finish(false)
       else go({ name: 'home' })
@@ -289,8 +389,27 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
 
   const title = isReviewStage(stage)
     ? `${config.stage}단계 ${stage.title} · ${pickLabel(config.pick)}`
-    : `${config.stage}단계 ${stage.title} · ${PART_LABEL[config.part]}${config.cumulative && config.stage > 1 ? ' · 누적' : ''}`
+    : `${config.stage}단계 ${stage.title} · ${partLabel(config.stage, config.part)}${config.cumulative && config.stage > 1 && config.stage !== FIRST_APPLIED ? ' · 누적' : ''}`
   const running = startedAt !== null && ended === null
+
+  // 진행바 묶음 지도 — 시작 주제 고르기
+  const grouped = sess.segs.length >= 2
+  const startG = sess.spans[0]?.g ?? 0
+  const firstG = sess.segs[0]?.g ?? 0
+  const segLabel = (g: number) => sess.segs.find((sg) => sg.g === g)?.label ?? ''
+  function jump(g: number, byKey = false) {
+    onJump(g === firstG ? 0 : g, byKey)
+  }
+  function pickStart(g: number, byKey: boolean) {
+    if (endedRef.current) return
+    if (startedRef.current === null) {
+      if (g !== startG) jump(g, byKey)
+      return
+    }
+    // 치는 중: 묻는 중에 지금 시작 묶음으로 돌아오면 질문 취소 (누르면 그 묶음 처음부터 다시 — 확인 후)
+    if (byKey && g === startG && jumpAsk !== null) setJumpAsk(null)
+    else setJumpAsk(g)
+  }
 
   return (
     <div className={s.page}>
@@ -321,10 +440,43 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
         )}
       </header>
 
-      <div className={s.progress} aria-hidden>
-        <div className={s.progressMine} style={{ width: `${m ? (viewEnd / m) * 100 : 0}%` }} />
-        {startedAt !== null && <div className={s.progressPace} style={{ left: `${m ? (pace / m) * 100 : 0}%` }} />}
-      </div>
+      {grouped ? (
+        <GroupBar
+          segs={sess.segs}
+          startG={startG}
+          selected={jumpAsk ?? startG}
+          from={barX(sess, 0)}
+          mine={barX(sess, viewEnd)}
+          pace={startedAt !== null ? barX(sess, pace) : null}
+          focusOnMount={focusBar}
+          onPick={pickStart}
+          onType={() => inputRef.current?.focus()}
+        />
+      ) : (
+        <div className={s.progress} aria-hidden>
+          <div className={s.progressMine} style={{ width: `${m ? (viewEnd / m) * 100 : 0}%` }} />
+          {startedAt !== null && <div className={s.progressPace} style={{ left: `${m ? (pace / m) * 100 : 0}%` }} />}
+        </div>
+      )}
+
+      {jumpAsk !== null && ended === null && (
+        <div className={s.jumpAsk} role="alertdialog" aria-label="시작 주제 바꾸기">
+          <span>
+            <b>{segLabel(jumpAsk)}</b>부터 다시 시작할까요? 지금까지 친 글은 지워집니다.
+          </span>
+          <button className="primary" onClick={() => jump(jumpAsk, false)}>
+            다시 시작
+          </button>
+          <button
+            onClick={() => {
+              setJumpAsk(null)
+              inputRef.current?.focus()
+            }}
+          >
+            계속 치기
+          </button>
+        </div>
+      )}
 
       <div ref={boxRef} className={s.target} data-testid="sj-target">
         <TargetText
@@ -344,7 +496,8 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
         {startedAt === null ? (
           <span>
             첫 글자를 치면 시작합니다 · 목표 {config.tasu}자 = 1분에 {config.tasu}음절
-            {sess.opts.punct && ' · 약어 연습은 부호도 채점합니다'}
+            {sess.opts.punct && ' · 부호도 채점합니다'}
+            {grouped && ' · 진행바를 누르거나 끌면 원하는 주제부터 시작합니다'}
           </span>
         ) : (
           <span>
@@ -401,6 +554,129 @@ function Run({ config, onRestart }: { config: SjConfig; onRestart: () => void })
           onRestart={onRestart}
           onExit={() => go({ name: 'home' })}
         />
+      )}
+    </div>
+  )
+}
+
+/**
+ * 묶음 진행바 — 구간마다 주제(11단계: 교재 단계, 12단계~: 약어). 누르거나 끌면 그 주제부터 시작.
+ * 누르는 동안 입력창 포커스를 뺏지 않는다 (치던 손을 떼지 않고 고를 수 있게). 키보드: ←/→ · Home/End.
+ */
+function GroupBar(p: {
+  segs: BarSeg[]
+  /** 지금 본문이 시작한 묶음 */
+  startG: number
+  /** 확인을 기다리는 묶음 또는 startG — 키보드 이동 기준 */
+  selected: number
+  /** 진행바 위치 (0~1) — 시작점 · 내 위치 · 페이스 */
+  from: number
+  mine: number
+  pace: number | null
+  focusOnMount: boolean
+  onPick(g: number, byKey: boolean): void
+  /** 진행바에 포커스가 있을 때 글자를 치기 시작하면 — 입력창으로 넘긴다 */
+  onType(): void
+}) {
+  const [drag, setDrag] = useState<number | null>(null)
+  /** 끄는 손가락·마우스 — 왼쪽 버튼·첫 손가락만 */
+  const dragId = useRef<number | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (p.focusOnMount) ref.current?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const idxAt = (clientX: number): number | null => {
+    const r = ref.current?.getBoundingClientRect()
+    if (!r || r.width <= 0) return null
+    const x = Math.min(1, Math.max(0, (clientX - r.left) / r.width))
+    const i = p.segs.findIndex((sg) => x < sg.left + sg.width)
+    return i < 0 ? p.segs.length - 1 : i
+  }
+  const selIdx = Math.max(0, p.segs.findIndex((sg) => sg.g === p.selected))
+  // 끄는 중이면 그 구간, 아니면 확인을 기다리는 구간
+  const shown = drag ?? (p.selected !== p.startG ? selIdx : null)
+  const tip = drag !== null ? p.segs[drag] : null
+  const pct = (x: number) => `${(x * 100).toFixed(3)}%`
+  return (
+    <div
+      ref={ref}
+      className={s.gbar}
+      role="slider"
+      tabIndex={0}
+      aria-label="시작 주제 — 누르거나 끌어서 고르기"
+      aria-valuemin={1}
+      aria-valuemax={p.segs.length}
+      aria-valuenow={selIdx + 1}
+      aria-valuetext={`${p.segs[selIdx]?.label} — ${p.segs[selIdx]?.desc}`}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !e.isPrimary) return
+        e.preventDefault() // 입력창 포커스 유지
+        const i = idxAt(e.clientX)
+        if (i === null) return
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+        dragId.current = e.pointerId
+        setDrag(i)
+      }}
+      onPointerMove={(e) => {
+        if (drag === null || e.pointerId !== dragId.current) return
+        const i = idxAt(e.clientX)
+        if (i !== null) setDrag(i)
+      }}
+      onPointerUp={(e) => {
+        if (drag === null || e.pointerId !== dragId.current) return
+        const g = p.segs[drag].g
+        dragId.current = null
+        setDrag(null)
+        p.onPick(g, false)
+      }}
+      onPointerCancel={() => {
+        dragId.current = null
+        setDrag(null)
+      }}
+      onKeyDown={(e) => {
+        // 글자(속기 입력·IME 포함)는 입력창 몫 — 포커스를 넘기면 이 키부터 입력창에 들어간다
+        if (e.nativeEvent.isComposing || e.keyCode === 229 || (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey)) {
+          p.onType()
+          return
+        }
+        let i = selIdx
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') i = Math.min(p.segs.length - 1, selIdx + 1)
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') i = Math.max(0, selIdx - 1)
+        else if (e.key === 'Home') i = 0
+        else if (e.key === 'End') i = p.segs.length - 1
+        else return
+        e.preventDefault()
+        if (i !== selIdx) p.onPick(p.segs[i].g, true) // 끝에서 더 누르는 건 아무 일 없음
+      }}
+    >
+      <div className={s.gtrack}>
+        {p.segs.map((sg, i) => (
+          <div
+            key={sg.g}
+            className={`${s.gseg} ${sg.g < p.startG ? s.gskip : ''} ${i === shown ? s.gsegOn : ''}`}
+            style={{ left: pct(sg.left), width: pct(sg.width) }}
+          />
+        ))}
+        <div className={s.gfill} style={{ left: pct(p.from), width: pct(Math.max(0, p.mine - p.from)) }} />
+        {p.pace !== null && <div className={s.progressPace} style={{ left: pct(p.pace) }} />}
+      </div>
+      <div className={s.glabels} aria-hidden>
+        {p.segs.map((sg, i) => (
+          <span
+            key={sg.g}
+            className={i === shown || (shown === null && sg.g === p.startG) ? s.glabelOn : ''}
+            style={{ left: pct(sg.left), width: pct(sg.width) }}
+            title={`${sg.label} — ${sg.desc}`}
+          >
+            {sg.short}
+          </span>
+        ))}
+      </div>
+      {tip && (
+        <div className={s.gtip} style={{ left: `clamp(80px, ${pct(tip.left + tip.width / 2)}, calc(100% - 80px))` }}>
+          <b>{tip.label}</b>부터 · {tip.desc}
+        </div>
       )}
     </div>
   )
@@ -521,7 +797,7 @@ function ResultPanel(props: {
           <dd className="num">{fmtTime(elapsed)}</dd>
         </dl>
         <p className={s.note}>
-          정확도 = (글자수 − 오자 − 탈자 − 첨가) ÷ 글자수 · 띄어쓰기 제외{props.punct ? ' · 부호 포함(약어 연습)' : ' · 문장부호 제외'} ·
+          정확도 = (글자수 − 오자 − 탈자 − 첨가) ÷ 글자수 · 띄어쓰기 제외{props.punct ? ' · 부호 포함' : ' · 문장부호 제외'} ·
           자수 = 분당 음절
         </p>
         <div className={s.resultBtns}>

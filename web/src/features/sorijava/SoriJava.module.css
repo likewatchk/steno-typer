@@ -269,6 +269,15 @@
   color: var(--text-dim);
 }
 
+.dim b {
+  color: var(--accent);
+}
+
+.linkBtn {
+  padding: 0 6px;
+  font-size: 12px;
+}
+
 .seg {
   display: inline-flex;
   flex-wrap: wrap;
@@ -439,4 +448,50 @@
 .pickStage {
   min-width: 4.2em;
   font-weight: 600;
+}
+
+.h2Gap {
+  margin-top: 22px;
+}
+
+/* 12단계~ 약어 구간 목록 — 눌러서 그 약어부터 */
+.secs {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.secRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+}
+
+.secRow + .secRow {
+  border-top: 1px solid var(--border);
+}
+
+.secRow b {
+  min-width: 5.5em;
+  font-size: 14px;
+}
+
+.secRow span {
+  color: var(--text-dim);
+}
+
+.secOn {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.secOn b {
+  color: var(--accent);
 }

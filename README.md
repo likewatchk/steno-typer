@@ -48,4 +48,4 @@ deploy/deploy.sh   # 테스트 → 빌드 → 성능게이트 → rsync → comp
 
 ## 성능 예산 (빌드 게이트)
 
-JS ≤ 120KB gzip · CSS ≤ 15KB gzip · 웹폰트/이미지 0 · 연습 중 React 리렌더 0 (DOM 직접 기록)
+JS ≤ 140KB gzip (연습 문장 데이터 포함 — 120KB 에서 응용약어 데이터로 상향) · CSS ≤ 15KB gzip · 웹폰트/이미지 0 · 연습 중 React 리렌더 0 (DOM 직접 기록)
