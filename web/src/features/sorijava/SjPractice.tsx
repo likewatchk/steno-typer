@@ -10,8 +10,9 @@
  *   늦어 "고쳐 쳤는데 반영이 안 된다"고 느낀다. 아직 맞을 수 있으면 잠정 정답(.tent), 완성형인데
  *   이미 틀렸으면 오자로 바로 보여 준다.
  * - 본문(수천 span)은 채점·위치가 바뀔 때만 다시 그린다. 시계 틱은 통계만 갱신.
- * - 11단계~(묶음 단계)는 진행바가 주제 지도(GroupBar) — 누르거나 끌거나 ←/→ 로 시작 주제를 고르면
+ * - 11단계(총정리)는 진행바가 주제 지도(GroupBar) — 누르거나 끌거나 ←/→ 로 시작 주제를 고르면
  *   그 주제부터 끝까지로 본문을 새로 만든다. 치는 중이면 확인을 받는다. 고른 주제는 설정(from)에 기억.
+ *   12단계~는 단계 전체를 섞어 내므로 보통 진행바.
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useApp } from '../../app/store.ts'
@@ -24,6 +25,7 @@ import {
   buildSessionItems,
   effectivePart,
   groupSyllables,
+  isAlwaysShuffled,
   isGroupedStage,
   isReviewStage,
   partLabel,
@@ -125,7 +127,7 @@ function makeSession(cfg: SjConfig): Session {
     }
   })
   // 진행바 묶음 지도
-  const groups = stage && isGroupedStage(stage) ? stageGroups(stage, part, cfg.pick, cfg.cumulative) : []
+  const groups = stage && isGroupedStage(stage) ? stageGroups(stage, cfg.pick) : []
   // 구간 너비 = 한 바퀴 분량 — 다만 짧은 구간도 누를 수 있게 최소 너비 (전체의 3.5%)
   const raw = groups.map((gr) => Math.max(1, groupSyllables(gr, opts)))
   const rawSum = raw.reduce((a, b) => a + b, 0)
@@ -138,7 +140,7 @@ function makeSession(cfg: SjConfig): Session {
     return seg
   })
   const spans: Span[] = []
-  for (let n = 0; n < t.norm.length; n++) {
+  for (let n = 0; segs.length >= 2 && n < t.norm.length; n++) {
     const g = items[itemOfNorm[n]]?.g ?? 0
     const last = spans[spans.length - 1]
     if (last && last.g === g) last.end = n + 1
@@ -626,7 +628,7 @@ function Run({
           auto={ended.auto}
           showPace={config.reveal === 'flow'}
           punct={sess.opts.punct === true}
-          shuffle={config.shuffle}
+          shuffle={config.shuffle || isAlwaysShuffled(stage)}
           onRestart={onRestart}
           onExit={() => go({ name: 'home' })}
         />

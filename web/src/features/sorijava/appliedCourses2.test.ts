@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { decomposeSyllable } from '../../lib/hangul.ts'
 import { APPLIED2_STAGES, SPEED_STAGES } from './appliedCourses2.ts'
-import { BASIC_STAGES, buildSessionItems, effectivePart, scoreOptsFor, stageGroups, syllableCount, type StageSection } from './basicCourses.ts'
+import { BASIC_STAGES, buildSessionItems, effectivePart, prevStagesFor, scoreOptsFor, stageGroups, syllableCount, type StageSection } from './basicCourses.ts'
 
 const jong = (ch: string | undefined) => (ch ? (decomposeSyllable(ch)?.[2] ?? null) : null)
 const open = (ch: string | undefined) => jong(ch) === '' // 받침 없는 한글 글자
@@ -119,43 +119,41 @@ describe('속도향상 단문연습 (33단계)', () => {
     expect(secs.map((sc) => sc.label)).toEqual(['1~10', '11~20', '21~30', '31~40', '41~50', '51~60', '61~70', '71~80', '81~90'])
   })
 
-  it('범위와 상관없이 늘 문장, 누적 없음, 구간 순서대로', () => {
+  it('범위와 상관없이 늘 문장, 누적 없음, 90문장을 통째로 섞는다 (섞기 꺼도)', () => {
     for (const part of ['words', 'abbr', 'sentences', 'mix'] as const) expect(effectivePart(33, part)).toBe('sentences')
-    expect(stageGroups(st, 'sentences', 'all', true).length).toBe(9)
-    const items = buildSessionItems({ stage: 33, part: 'words', cumulative: true, shuffle: true, targetSyllables: 'all' })
-    expect(items.length).toBe(90)
-    const runs = items.map((i) => i.g!).filter((g, k, a) => k === 0 || a[k - 1] !== g)
-    expect(runs).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
-    const from = buildSessionItems({ stage: 33, part: 'sentences', cumulative: false, shuffle: false, targetSyllables: 'all', from: 9 })
-    expect(from.map((i) => i.t)).toEqual(st.sections![8].sentences)
+    expect(stageGroups(st)).toEqual([])
+    expect(prevStagesFor(33)).toEqual([])
+    const all = st.sections!.flatMap((sc) => sc.sentences)
+    for (const shuffle of [true, false]) {
+      const items = buildSessionItems({ stage: 33, part: 'words', cumulative: true, shuffle, targetSyllables: 'all' })
+      expect(items.length).toBe(90)
+      expect(items.map((i) => i.t).sort()).toEqual(all.slice().sort())
+      expect(items.map((i) => i.t)).not.toEqual(all)
+    }
     expect(scoreOptsFor('sentences', 33).punct).toBe(true)
   })
 })
 
 describe('속도향상 단문 분량', () => {
-  it('분 단위는 고른 구간부터 차례로 그만큼만 — 1·2·3·5분이 다르게 늘어난다', () => {
+  it('분 단위는 섞인 단문에서 그만큼 — 1·2·3·5분이 다르게 늘어나고 1번 구간에 몰리지 않는다', () => {
     const opts = scoreOptsFor('sentences', 33)
-    const syl = (n: number, from = 0) =>
-      buildSessionItems({ stage: 33, part: 'sentences', cumulative: false, shuffle: false, targetSyllables: n, from })
+    const syl = (n: number) => buildSessionItems({ stage: 33, part: 'sentences', cumulative: false, shuffle: false, targetSyllables: n })
     const lens = [100, 200, 300, 500].map((n) => syl(n).reduce((m, i) => m + syllableCount(i.t, opts), 0))
     for (let k = 1; k < lens.length; k++) expect(lens[k]).toBeGreaterThan(lens[k - 1])
     lens.forEach((l, k) => expect(l).toBeLessThan([100, 200, 300, 500][k] + 40))
-    // 7번째 구간(61~70)부터 차례로, 끝(81~90)까지 가면 처음부터 이어서
-    const from7 = syl(1000, 7)
-    expect(from7[0].t).toBe(SPEED_STAGES[0].sections![6].sentences[0])
-    expect(from7.map((i) => i.g).slice(0, 30).every((g) => g! >= 7)).toBe(true)
-    expect(from7[30].g).toBe(1)
+    const blocks = new Set(syl(300).map((i) => i.g))
+    expect(blocks.size).toBeGreaterThanOrEqual(3)
   })
 })
 
 describe('응용약어연습 2 본문', () => {
   for (const st of APPLIED2_STAGES) {
-    it(`${st.no}단계 — 범위마다 약어 구간 순서대로, 분량 목표 채움`, () => {
+    it(`${st.no}단계 — 범위마다 단계 전체를 섞어서, 분량 목표 채움`, () => {
       const n = st.sections!.length
-      const order = Array.from({ length: n }, (_, i) => i + 1)
       for (const part of ['words', 'abbr', 'sentences', 'mix'] as const) {
-        const items = buildSessionItems({ stage: st.no, part, cumulative: false, shuffle: true, targetSyllables: 'all' })
-        expect(items.map((i) => i.g!).filter((g, k, a) => k === 0 || a[k - 1] !== g), part).toEqual(order)
+        const items = buildSessionItems({ stage: st.no, part, cumulative: false, shuffle: false, targetSyllables: 'all' })
+        const runs = items.map((i) => i.g!).filter((g, k, a) => k === 0 || a[k - 1] !== g)
+        expect(runs.length, part).toBeGreaterThan(n)
         const t = buildSessionItems({ stage: st.no, part, cumulative: true, shuffle: true, targetSyllables: 300 })
         expect(t.reduce((m, i) => m + syllableCount(i.t, scoreOptsFor(part, st.no)), 0)).toBeGreaterThanOrEqual(300)
       }

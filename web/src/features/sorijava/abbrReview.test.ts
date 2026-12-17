@@ -227,9 +227,9 @@ describe('11단계 본문 — 차례로 복습', () => {
 
   it('묶음 지도 — 고른 약어의 교재 단계 묶음', () => {
     const st = BASIC_STAGES.find((s) => s.no === 11)!
-    expect(stageGroups(st, 'abbr').map((g) => g.label)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `${n}단계`))
-    expect(stageGroups(st, 'abbr', pickOfStage(4)).map((g) => g.g)).toEqual([4])
-    expect(stageGroups(st, 'abbr', 'wa').map((g) => g.desc)).toEqual(['와(과)'])
+    expect(stageGroups(st).map((g) => g.label)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `${n}단계`))
+    expect(stageGroups(st, pickOfStage(4)).map((g) => g.g)).toEqual([4])
+    expect(stageGroups(st, 'wa').map((g) => g.desc)).toEqual(['와(과)'])
   })
 
   it('약어 하나·단계 묶음 고르기', () => {

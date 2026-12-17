@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { decomposeSyllable } from '../../lib/hangul.ts'
 import { ABBR_DRILLS } from './abbrReview.ts'
 import { APPLIED_STAGES } from './appliedCourses.ts'
-import { BASIC_STAGES, buildSessionItems, scoreOptsFor, stageGroups, syllableCount, type StageSection } from './basicCourses.ts'
+import { BASIC_STAGES, buildSessionItems, prevStagesFor, scoreOptsFor, stageGroups, syllableCount, type StageSection } from './basicCourses.ts'
 
 const jong = (ch: string | undefined) => (ch ? (decomposeSyllable(ch)?.[2] ?? null) : null)
 
@@ -148,54 +148,56 @@ describe('응용약어 본문', () => {
   const runs = (items: { g?: number }[]) => items.map((i) => i.g!).filter((g, k, a) => k === 0 || a[k - 1] !== g)
 
   for (const st of APPLIED_STAGES) {
-    it(`${st.no}단계 — 범위마다 약어 구간 순서대로 한 덩어리씩, 시작 약어 고르기`, () => {
+    it(`${st.no}단계 — 약어 구간과 상관없이 단계 전체를 섞는다 (섞기 꺼도), 분량 목표 채움`, () => {
       const n = st.sections!.length
-      const order = Array.from({ length: n }, (_, i) => i + 1)
       for (const part of ['words', 'abbr', 'sentences', 'mix'] as const) {
-        const items = buildSessionItems({ stage: st.no, part, cumulative: false, shuffle: true, targetSyllables: 'all', rand: seeded() })
-        expect(runs(items), `${part}`).toEqual(order)
-        expect(items.every((i) => i.h && i.k)).toBe(true)
+        const all = st.sections!.flatMap((sc) => (part === 'words' ? sc.words : part === 'abbr' ? sc.drill : part === 'sentences' ? sc.sentences : [...sc.words, ...sc.drill, ...sc.sentences]))
+        for (const shuffle of [true, false]) {
+          const items = buildSessionItems({ stage: st.no, part, cumulative: false, shuffle, targetSyllables: 'all', rand: seeded() })
+          // 전부 = 이 단계 항목이 한 번씩, 다만 구간 순서가 아니라 섞여서 (구간이 여러 번 끊겼다 이어진다)
+          expect(items.map((i) => i.t).sort(), `${part} ${shuffle}`).toEqual(all.slice().sort())
+          expect(runs(items).length, `${part} ${shuffle}`).toBeGreaterThan(n)
+          expect(items.every((i) => i.h && i.k)).toBe(true)
+        }
         for (const target of [60, 3000]) {
           const t = buildSessionItems({ stage: st.no, part, cumulative: false, shuffle: true, targetSyllables: target, rand: seeded() })
-          expect(runs(t), `${part} ${target}`).toEqual(order)
           const opts = scoreOptsFor(part, st.no)
           expect(t.reduce((m, i) => m + syllableCount(i.t, opts), 0)).toBeGreaterThanOrEqual(target)
         }
       }
+      // 시작 주제(from)는 11단계만 — 12단계~는 무시하고 단계 전체
       const from = buildSessionItems({ stage: st.no, part: 'sentences', cumulative: false, shuffle: false, targetSyllables: 'all', from: n })
-      expect(runs(from)).toEqual([n])
-      expect(from.map((i) => i.t)).toEqual(st.sections![n - 1].sentences)
+      expect(from.length).toBe(st.sections!.reduce((m, sc) => m + sc.sentences.length, 0))
+      expect(stageGroups(st)).toEqual([])
     })
   }
 
-  it('누적 — 12단계는 없음, 13단계부터 끝에 앞 응용약어 단계 복습 묶음', () => {
-    const s12 = BASIC_STAGES.find((s) => s.no === 12)!
-    expect(stageGroups(s12, 'sentences', 'all', true).some((g) => g.label === '앞 단계 복습')).toBe(false)
-    const s15 = BASIC_STAGES.find((s) => s.no === 15)!
-    const groups = stageGroups(s15, 'sentences', 'all', true)
-    const last = groups[groups.length - 1]
-    expect(last.label).toBe('앞 단계 복습')
-    expect(last.desc).toBe('12~14단계에서 섞어서')
-    const items = buildSessionItems({ stage: 15, part: 'sentences', cumulative: true, shuffle: true, targetSyllables: 'all', rand: seeded() })
-    expect(runs(items)).toEqual([...s15.sections!.map((_, i) => i + 1), last.g])
-    const review = items.filter((i) => i.g === last.g)
-    const own = s15.sections!.reduce((n, sc) => n + sc.sentences.length, 0)
-    expect(review.length).toBe(own)
-    expect(review.every((i) => /^1[234]단계 · /.test(i.h!))).toBe(true)
+  it('짧은 분량도 첫 구간에 몰리지 않는다 — 1분이면 여러 약어가 섞여 나온다', () => {
+    for (const st of APPLIED_STAGES) {
+      const t = buildSessionItems({ stage: st.no, part: 'mix', cumulative: false, shuffle: true, targetSyllables: 100, rand: seeded() })
+      expect(new Set(t.map((i) => i.k)).size, `${st.no}단계`).toBeGreaterThanOrEqual(3)
+    }
   })
 
-  it('누적 + 뒤쪽 약어부터 — 복습이 이 단계 분량을 넘지 않는다, 13단계 복습은 12단계', () => {
-    for (const no of [13, 15, 18]) {
-      const st = BASIC_STAGES.find((s) => s.no === no)!
-      const last = st.sections!.length
-      for (const target of ['all', 100] as const) {
-        const items = buildSessionItems({ stage: no, part: 'mix', cumulative: true, shuffle: true, targetSyllables: target, from: last, rand: seeded() })
-        const review = items.filter((i) => i.g === last + 1).length
-        expect(review, `${no}단계 ${target}`).toBeLessThanOrEqual(items.length - review)
-      }
+  it('누적 — 12단계는 없음, 13단계부터 앞 응용약어 단계 항목을 이 단계 수만큼 섞어 넣는다', () => {
+    expect(prevStagesFor(12)).toEqual([])
+    expect(prevStagesFor(13).map((s) => s.no)).toEqual([12])
+    expect(prevStagesFor(15).map((s) => s.no)).toEqual([12, 13, 14])
+    const s15 = BASIC_STAGES.find((s) => s.no === 15)!
+    const items = buildSessionItems({ stage: 15, part: 'sentences', cumulative: true, shuffle: true, targetSyllables: 'all', rand: seeded() })
+    const own = s15.sections!.reduce((n, sc) => n + sc.sentences.length, 0)
+    const review = items.filter((i) => /^1[234]단계 · /.test(i.h!))
+    expect(review.length).toBe(own)
+    expect(items.length).toBe(own * 2)
+    // 복습이 끝에 몰리지 않고 섞여 있다
+    const firstHalf = items.slice(0, own).filter((i) => review.includes(i)).length
+    expect(firstHalf).toBeGreaterThan(0)
+    expect(firstHalf).toBeLessThan(own)
+    for (const target of [100, 1000]) {
+      const t = buildSessionItems({ stage: 18, part: 'mix', cumulative: true, shuffle: true, targetSyllables: target, rand: seeded() })
+      const rv = t.filter((i) => /^1[2-7]단계 · /.test(i.h!)).length
+      expect(rv, `18단계 ${target}`).toBeLessThanOrEqual(t.length - rv + 1)
     }
-    const s13 = BASIC_STAGES.find((s) => s.no === 13)!
-    expect(stageGroups(s13, 'mix', 'all', true).at(-1)!.desc).toBe('12단계에서 섞어서')
   })
 
   it('응용약어는 범위와 상관없이 부호까지 채점 (이다. · 습니까? · (1))', () => {

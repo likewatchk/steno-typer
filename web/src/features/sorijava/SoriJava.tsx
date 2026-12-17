@@ -2,7 +2,9 @@
  * 소리자바 연습 가이드 — 기본자리연습 1~11단계 (11단계 = 기본약어 총정리) + 응용약어연습 1·2 (12~32단계) + 속도향상 단문연습 (33단계).
  * 단계 고르기 → 범위·누적·섞기·자수·분량 설정 → 따라치기(SjPractice).
  * 11단계는 범위·누적 대신 약어 고르기 (전체 · 교재 단계 묶음 · 약어 하나).
- * 12단계~는 약어 구간 목록 — 눌러서 그 약어부터 시작 (연습 화면 진행바와 같은 시작 주제).
+ * 11단계만 시작 주제(from) — 연습 화면 진행바로 고른 교재 단계 묶음부터.
+ * 12단계~는 약어·타법 목록(누르면 키보드에 그 타법 강조) — 본문은 단계 전체를 늘 섞어서.
+ * 시작 버튼은 설정 칸 맨 위에 고정 (설정 칸이 길어도 스크롤 없이 바로 시작).
  */
 import { useState } from 'react'
 import { useApp } from '../../app/store.ts'
@@ -13,9 +15,11 @@ import {
   STAGE_BOOKS,
   buildSessionItems,
   effectivePart,
+  isAlwaysShuffled,
   isGroupedStage,
   isReviewStage,
   partLabel,
+  prevStagesFor,
   scoreOptsFor,
   stageGroups,
   stageItems,
@@ -87,14 +91,14 @@ export default function SoriJava() {
   const { go, setTrack } = useApp.getState()
   const [cfg, setCfg] = useState<SjConfig>(loadSj)
   const [tasuText, setTasuText] = useState(String(cfg.tasu))
+  /** 응용약어 목록에서 누른 약어 — 키보드에 그 타법만 강조 (연습 본문과는 상관없음) */
+  const [keySecId, setKeySecId] = useState<string | null>(null)
   const stage = BASIC_STAGES.find((st) => st.no === cfg.stage)!
 
   function patch(p: Partial<SjConfig>) {
     const next = { ...cfg, ...p }
-    // 시작 주제(진행바로 고른 묶음)는 그 단계·고르기에서만 뜻이 있다
+    // 시작 주제(11단계 진행바로 고른 묶음)는 그 단계·고르기에서만 뜻이 있다
     if ((p.stage !== undefined && p.stage !== cfg.stage) || (p.pick !== undefined && p.pick !== cfg.pick)) next.from = 0
-    // 누적을 바꾸면 '앞 단계 복습' 묶음이 생기거나 없어진다 — 그 묶음을 가리키던 시작점은 처음부터로
-    if (p.cumulative !== undefined && p.cumulative !== cfg.cumulative && stage.sections && cfg.from > stage.sections.length) next.from = 0
     setCfg(next)
     saveSj(next)
     if (p.tasu !== undefined) setTasuText(String(p.tasu))
@@ -119,17 +123,13 @@ export default function SoriJava() {
   const part = effectivePart(cfg.stage, cfg.part)
   const scoreOpts = scoreOptsFor(part, cfg.stage)
   const target = targetSyllablesFor(cfg.tasu, cfg.minutes)
-  // 묶음 단계: 시작 주제(from)부터 끝까지 — 실제로 만들어 센다 (섞지 않고 — 렌더마다 숫자가 흔들리지 않게).
+  // 11단계: 시작 주제(from)부터 끝까지 — 실제로 만들어 센다 (섞지 않고 — 렌더마다 숫자가 흔들리지 않게).
   // 분 단위는 묶음마다 최소 1항목이라 목표보다 늘 수 있다
-  // 누적 복습 묶음은 무작위 표본 — 추정이 렌더마다 흔들리지 않게 고정 난수로
   const fixedRand = () => 0.5
   const groupedAll = grouped ? buildSessionItems({ ...cfg, part, shuffle: false, targetSyllables: 'all', rand: fixedRand }) : []
   const own = grouped ? groupedAll : stageItems(stage, part, cfg.pick)
   const ownCount = own.length
-  const prevCount =
-    cfg.cumulative && cfg.stage > 1 && !grouped
-      ? BASIC_STAGES.filter((st) => st.no < cfg.stage).reduce((n, st) => n + stageItems(st, part).length, 0)
-      : 0
+  const prevCount = cfg.cumulative ? prevStagesFor(cfg.stage).reduce((n, st) => n + stageItems(st, part).length, 0) : 0
   const ownSyl = own.reduce((n, it) => n + syllableCount(it.t, scoreOpts), 0)
   const picked = drillsFor(cfg.pick)
   const avgSyl = ownSyl / Math.max(1, ownCount)
@@ -141,14 +141,16 @@ export default function SoriJava() {
         ? buildSessionItems({ ...cfg, part, shuffle: false, targetSyllables: target, rand: fixedRand }).reduce((n, it) => n + syllableCount(it.t, scoreOpts), 0)
         : target
   const estMin = volume / cfg.tasu
-  // 진행바로 고른 시작 주제 — 처음 묶음이 아니면 알려 주고 되돌릴 수 있게
-  const groups = grouped ? stageGroups(stage, part, cfg.pick, cfg.cumulative) : []
+  // 11단계 진행바로 고른 시작 주제 — 처음 묶음이 아니면 알려 주고 되돌릴 수 있게
+  const groups = grouped ? stageGroups(stage, cfg.pick) : []
   const fromGroup = cfg.from > 0 && groups.length >= 2 && cfg.from !== groups[0].g ? groups.find((gr) => gr.g === cfg.from) : undefined
   const applied = !!stage.sections
   const speed = !!stage.sentencesOnly
-  const fromSection = applied && fromGroup ? stage.sections![fromGroup.g - 1] : undefined
-  // 시작 약어 — 고르지 않았으면 첫 약어 (목록에서 켜진 줄과 키보드 강조가 같게). 복습부터면 없음
-  const startSection = applied ? (fromGroup ? fromSection : stage.sections![0]) : undefined
+  const alwaysShuffled = isAlwaysShuffled(stage)
+  // 목록에서 누른 약어 (다른 단계로 옮기면 저절로 풀린다)
+  const keySection = stage.sections?.find((sc) => sc.id === keySecId)
+  const prevStages = prevStagesFor(cfg.stage)
+  const prevRange = prevStages.length === 0 ? '' : prevStages.length === 1 ? `${prevStages[0].no}` : `${prevStages[0].no}~${prevStages.at(-1)!.no}`
   const stepCount = (st: (typeof BASIC_STAGES)[number]) =>
     st.drills
       ? `${st.drills.reduce((n, d) => n + d.sentences.length, 0)}문장`
@@ -191,7 +193,7 @@ export default function SoriJava() {
       </section>
 
       <SjKeyboard
-        keys={review ? pickKeys(cfg.pick) : (startSection?.keys ?? stage.keys)}
+        keys={review ? pickKeys(cfg.pick) : (keySection?.keys ?? stage.keys)}
         caption={
           speed
             ? '앞에서 배운 기본자리와 응용약어를 모두 살려서 칩니다'
@@ -199,16 +201,16 @@ export default function SoriJava() {
             ? picked.length === 1
               ? `강조된 글쇠가 '${picked[0].label}' 약어 타법입니다 (${picked[0].stage}단계)`
               : '약어를 하나 고르면 그 타법 글쇠가 강조됩니다'
-            : startSection
-              ? `강조된 글쇠가 '${startSection.label}' 타법입니다 (${startSection.h})`
+            : keySection
+              ? `강조된 글쇠가 '${keySection.label}' 타법입니다 (${keySection.h})`
               : applied
-                ? '강조된 글쇠가 이 단계 약어에 쓰는 자리입니다 · 약어를 고르면 그 타법이 강조됩니다'
+                ? '강조된 글쇠가 이 단계 약어에 쓰는 자리입니다 · 약어를 누르면 그 타법만 강조됩니다'
                 : '강조된 글쇠가 이 단계에서 새로 익히는 자리입니다'
         }
       />
 
       <div className={s.grid}>
-        <section aria-label="연습 단계">
+        <section className={s.listArea} aria-label="연습 단계">
           {STAGE_BOOKS.map((bk, i) => (
             <div key={bk.title}>
               <h2 className={`${s.h2} ${i > 0 ? s.h2Gap : ''}`}>
@@ -220,10 +222,17 @@ export default function SoriJava() {
         </section>
 
         <section className={s.panel} aria-label="연습 설정">
-          <div className={s.panelHead}>
-            <span className={s.panelNo}>{stage.no}단계</span>
-            <span className={s.panelTitle}>{stage.title}</span>
+          {/* 맨 위 고정 — 설정 칸이 길어도 시작 버튼은 늘 보이게 (아래 설정은 칸 안에서 스크롤) */}
+          <div className={s.panelTop}>
+            <div className={s.panelHead}>
+              <span className={s.panelNo}>{stage.no}단계</span>
+              <span className={s.panelTitle}>{stage.title}</span>
+            </div>
+            <button className={`primary ${s.start}`} onClick={start}>
+              {stage.no}단계 연습 시작
+            </button>
           </div>
+          <div className={s.panelBody}>
           <div className={s.focus}>{stage.focus}</div>
           <ul className={s.tips}>
             {stage.tips.map((t) => (
@@ -274,19 +283,19 @@ export default function SoriJava() {
             </div>
           ) : (
             <>
-            {applied && (
+            {applied && !speed && (
               <div className={s.group}>
-                <span className={s.label}>{speed ? '구간 · 교재 쪽' : '약어 · 타법'}</span>
-                <div className={s.secs} role="group" aria-label={speed ? '구간' : '약어 구간'}>
-                  {stage.sections!.map((sc, i) => {
-                    const on = fromGroup ? fromSection?.id === sc.id : i === 0
+                <span className={s.label}>약어 · 타법</span>
+                <div className={s.secs} role="group" aria-label="약어 타법">
+                  {stage.sections!.map((sc) => {
+                    const on = keySection?.id === sc.id
                     return (
                       <button
                         key={sc.id}
                         className={`${s.secRow} ${on ? s.secOn : ''}`}
                         aria-pressed={on}
-                        title={speed ? `${sc.label}번부터 시작` : `'${sc.label}'부터 시작`}
-                        onClick={() => patch({ from: i === 0 ? 0 : i + 1 })}
+                        title={`'${sc.label}' 타법을 키보드에 강조`}
+                        onClick={() => setKeySecId(on ? null : sc.id)}
                       >
                         <b>{sc.label}</b>
                         <span>{sc.h}</span>
@@ -294,11 +303,7 @@ export default function SoriJava() {
                     )
                   })}
                 </div>
-                <span className={s.dim}>
-                  {speed
-                    ? '눌러서 그 구간부터 시작 · 본문은 1번부터 차례로, 섞기는 구간 안에서만'
-                    : '눌러서 그 약어부터 시작 · 본문은 이 순서대로 이어지고, 섞기는 약어 안에서만'}
-                </span>
+                <span className={s.dim}>누르면 위 키보드에 그 타법이 강조됩니다 · 본문은 이 단계의 낱말·약어·문장을 모두 섞어서 냅니다</span>
               </div>
             )}
             {!speed && (
@@ -328,14 +333,13 @@ export default function SoriJava() {
           )}
           <div className={s.toggles}>
             <label className={s.check}>
-              <input type="checkbox" checked={cfg.shuffle} onChange={(e) => patch({ shuffle: e.target.checked })} />
-              {review
-                ? '섞기 (단계 안에서만 — 순서는 1→10단계)'
-                : speed
-                  ? '섞기 (구간 안에서만 — 순서는 1~90번)'
-                  : applied
-                    ? '섞기 (약어 안에서만 — 순서는 교재대로)'
-                    : '섞기'}
+              <input
+                type="checkbox"
+                checked={alwaysShuffled || cfg.shuffle}
+                disabled={alwaysShuffled}
+                onChange={(e) => patch({ shuffle: e.target.checked })}
+              />
+              {review ? '섞기 (단계 안에서만 — 순서는 1→10단계)' : alwaysShuffled ? '섞기 (12단계부터는 늘 단계 전체를 섞어서)' : '섞기'}
             </label>
             <label className={s.check}>
               <input
@@ -351,7 +355,7 @@ export default function SoriJava() {
                   : applied
                   ? cfg.stage === FIRST_APPLIED
                     ? '누적 (첫 응용약어 단계라 복습할 앞 단계가 없음)'
-                    : `누적 (끝에 ${cfg.stage - 1 === FIRST_APPLIED ? FIRST_APPLIED : `${FIRST_APPLIED}~${cfg.stage - 1}`}단계 복습)`
+                    : `누적 (${prevRange}단계도 섞어서)`
                   : '누적 (앞 단계도 섞어서)'}
             </label>
           </div>
@@ -406,7 +410,7 @@ export default function SoriJava() {
             <span className={s.dim}>
               {cfg.minutes === 'all'
                 ? `${speed ? `단문 ${ownCount}문장` : `이 범위 ${ownCount}항목`} 전부 한 번씩${prevCount > 0 ? ` + 앞 단계 ${prevCount}항목에서 ${ownCount}개` : ''} ≈ ${volume}음절 · ${cfg.tasu}자로 약 ${estMin < 1 ? '1분 미만' : `${Math.round(estMin)}분`}`
-                : `${cfg.tasu}자로 ${cfg.minutes}분 ≈ ${volume}음절 · ${speed ? `${fromGroup ? fromGroup.label : '1번'}부터 차례로 · 단문 평균 ${avgSyl.toFixed(1)}음절` : `이 범위 ${ownCount}항목(평균 ${avgSyl.toFixed(1)}음절)`}${prevCount > 0 ? ` + 앞 단계 ${prevCount}항목에서 같은 수만큼` : ''}`}
+                : `${cfg.tasu}자로 ${cfg.minutes}분 ≈ ${volume}음절 · ${speed ? `단문 ${ownCount}문장에서 섞어서(평균 ${avgSyl.toFixed(1)}음절)` : `이 범위 ${ownCount}항목(평균 ${avgSyl.toFixed(1)}음절)`}${prevCount > 0 ? ` + 앞 단계 ${prevCount}항목에서 같은 수만큼` : ''}`}
             </span>
           </div>
 
@@ -416,7 +420,7 @@ export default function SoriJava() {
               <span className={s.dim}>
                 {fromGroup ? (
                   <>
-                    <b>{fromGroup.label}</b>부터 {speed ? '차례로' : '끝까지'} ({fromGroup.desc}){' '}
+                    <b>{fromGroup.label}</b>부터 끝까지 ({fromGroup.desc}){' '}
                     <button className={s.linkBtn} onClick={() => patch({ from: 0 })}>
                       처음부터
                     </button>
@@ -441,32 +445,32 @@ export default function SoriJava() {
             </div>
           </div>
 
-          <button className={`primary ${s.start}`} onClick={start}>
-            {stage.no}단계 연습 시작
-          </button>
+          </div>
+        </section>
+
+        {/* 왼쪽 열 아래 — 설정 칸이 페이지 끝까지 화면에 붙어 있게 (단계 목록 끝에서도 시작 버튼이 보이게) */}
+        <section className={s.later} aria-label="다음 과정">
+          <h2 className={s.h2}>다음 과정</h2>
+          <div className={s.laterRow}>
+            <div className={s.card}>
+              <div className={s.cardTitle}>장문 연습</div>
+              <p className={s.cardDesc}>긴 글을 끊김 없이 받아치는 실전형 연습입니다.</p>
+              <span className={s.soon}>준비 중</span>
+            </div>
+            <div className={s.card}>
+              <div className={s.cardTitle}>자유연습</div>
+              <p className={s.cardDesc}>메모장처럼 자유롭게 쳐 봅니다.</p>
+              <button onClick={() => go({ name: 'free' })}>자유연습 열기</button>
+            </div>
+            <div className={s.card}>
+              <div className={s.cardTitle}>예전 깜빡이</div>
+              <p className={s.cardDesc}>기존 단어장·약어 깜빡이 연습.</p>
+              <button onClick={() => setTrack('legacy')}>예전거로 가기</button>
+            </div>
+          </div>
         </section>
       </div>
 
-      <section className={s.later} aria-label="다음 과정">
-        <h2 className={s.h2}>다음 과정</h2>
-        <div className={s.laterRow}>
-          <div className={s.card}>
-            <div className={s.cardTitle}>장문 연습</div>
-            <p className={s.cardDesc}>긴 글을 끊김 없이 받아치는 실전형 연습입니다.</p>
-            <span className={s.soon}>준비 중</span>
-          </div>
-          <div className={s.card}>
-            <div className={s.cardTitle}>자유연습</div>
-            <p className={s.cardDesc}>메모장처럼 자유롭게 쳐 봅니다.</p>
-            <button onClick={() => go({ name: 'free' })}>자유연습 열기</button>
-          </div>
-          <div className={s.card}>
-            <div className={s.cardTitle}>예전 깜빡이</div>
-            <p className={s.cardDesc}>기존 단어장·약어 깜빡이 연습.</p>
-            <button onClick={() => setTrack('legacy')}>예전거로 가기</button>
-          </div>
-        </div>
-      </section>
     </div>
   )
 }

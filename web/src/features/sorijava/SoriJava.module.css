@@ -119,8 +119,20 @@
 .grid {
   display: grid;
   grid-template-columns: 1fr 400px;
+  /* 설정 칸은 두 줄(단계 목록 + 다음 과정)에 걸친다 — 붙어 따라오는 범위가 페이지 끝까지 */
+  grid-template-areas:
+    'list panel'
+    'later panel';
   gap: 22px;
   align-items: start;
+}
+
+.listArea {
+  grid-area: list;
+}
+
+.later {
+  grid-area: later;
 }
 
 .h2 {
@@ -204,16 +216,39 @@
 }
 
 /* ---- 설정 패널 ---- */
+/* 설정 칸 — 화면에 붙어 따라오고, 화면보다 길면 칸 안에서 스크롤 (맨 위 시작 버튼은 고정) */
 .panel {
-  padding: 18px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--bg-elev);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  grid-area: panel;
   position: sticky;
   top: 12px;
+  /* 페이지 맨 아래(아래 여백 56px)까지 내려도 칸 머리(시작 버튼)가 화면 밖으로 밀려 나가지 않는 높이 */
+  max-height: calc(100vh - 80px);
+  overflow: hidden;
+}
+
+.panelTop {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.panelBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px 18px;
 }
 
 .panelHead {
@@ -235,7 +270,6 @@
 .focus {
   font-size: 14px;
   font-weight: 600;
-  margin-top: -8px;
 }
 
 .tips {
@@ -366,7 +400,7 @@
 /* ---- 다음 과정 ---- */
 .laterRow {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 12px;
 }
 
@@ -403,9 +437,17 @@
 @media (max-width: 860px) {
   .grid {
     grid-template-columns: 1fr;
+    grid-template-areas:
+      'list'
+      'panel'
+      'later';
   }
   .panel {
     position: static;
+    max-height: none;
+  }
+  .panelBody {
+    overflow: visible;
   }
   .laterRow {
     grid-template-columns: repeat(2, 1fr);

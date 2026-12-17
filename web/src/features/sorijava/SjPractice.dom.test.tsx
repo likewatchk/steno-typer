@@ -263,16 +263,17 @@ describe('소리자바 따라치기', () => {
   })
 
   it('부호까지 채점하는 단계에서 끝 마침표만 남기고 멈추면 잠깐 뒤 마침표를 치라고 알린다', async () => {
-    const cfg = { ...CFG, stage: 12, part: 'sentences' as const }
-    await open(cfg)
-    const full = buildSessionItems({ ...cfg, targetSyllables: 30 }).map((i) => i.t).join(' ')
-    expect(full.endsWith('.')).toBe(true)
+    await open({ ...CFG, stage: 12, part: 'sentences' })
+    // 12단계~는 늘 섞으니 본문은 화면에서 읽는다
+    const full = container.querySelector('[data-testid="sj-target"]')!.textContent!
+    expect(full).toMatch(/[.?!]$/u)
+    const name = { '.': '마침표', '?': '물음표', '!': '느낌표' }[full.at(-1)!]
     await typeAll(full.slice(0, -1))
     expect(text()).not.toContain('끝까지 쳤습니다') // 치는 흐름 중엔 안 띄운다
     await act(async () => {
       await new Promise((r) => setTimeout(r, 1150))
     })
-    expect(text()).toContain('마지막 마침표를 치면 바로 끝납니다')
+    expect(text()).toContain(`마지막 ${name}를 치면 바로 끝납니다`)
     expect(text()).not.toContain('완주')
     await typeAll(full)
     expect(text()).toContain('완주')
@@ -556,37 +557,59 @@ describe('진행바로 시작 주제 고르기 (묶음 단계)', () => {
 })
 
 describe('응용약어 12~18단계', () => {
-  it('가이드 — 약어 목록을 누르면 그 약어부터, 연습 화면 진행바는 약어 구간', async () => {
+  const panelButtons = () => [...container.querySelectorAll('section[aria-label="연습 설정"] button')]
+  const targetText = () => container.querySelector('[data-testid="sj-target"]')!.textContent ?? ''
+
+  it('가이드 — 시작 버튼은 설정 칸 맨 위, 약어 목록은 타법 보기(시작 주제 아님), 섞기는 늘 켜짐', async () => {
     saveSj({ ...DEFAULT_SJ, stage: 12, part: 'sentences', shuffle: false, minutes: 'all', reveal: 'all' })
     await act(async () => {
       root.render(<App />)
     })
     expect(text()).toContain('응용약어연습 1 · 12~18단계')
-    const row = [...container.querySelectorAll('[aria-label="약어 구간"] button')].find((b) => b.textContent?.startsWith('이라고'))!
+    expect(panelButtons()[0].textContent).toBe('12단계 연습 시작')
+    const row = [...container.querySelectorAll('[aria-label="약어 타법"] button')].find((b) => b.textContent?.startsWith('이라고'))!
     act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true })))
-    expect(loadSj().from).toBe(9)
-    expect(text()).toContain("'이라고'부터 끝까지")
     expect(text()).toContain("강조된 글쇠가 '이라고' 타법입니다")
-    const startBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '12단계 연습 시작')!
+    expect(row.getAttribute('aria-pressed')).toBe('true')
+    expect(loadSj().from).toBe(0)
+    expect(text()).not.toContain('시작 주제')
+    act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(text()).toContain('강조된 글쇠가 이 단계 약어에 쓰는 자리입니다')
+    const shuffleBox = [...container.querySelectorAll('label')].find((l) => l.textContent?.startsWith('섞기'))!
+    const box = shuffleBox.querySelector('input') as HTMLInputElement
+    expect(box.checked).toBe(true)
+    expect(box.disabled).toBe(true)
+    expect(shuffleBox.textContent).toContain('12단계부터는 늘 단계 전체를 섞어서')
+  })
+
+  it('연습 화면 — 주제 진행바 없이 보통 진행바, 본문은 단계 전체를 섞어서 (섞기 꺼 둔 설정이어도)', async () => {
+    saveSj({ ...DEFAULT_SJ, stage: 12, part: 'sentences', shuffle: false, minutes: 'all', reveal: 'all' })
     await act(async () => {
-      startBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      root.render(<App />)
     })
-    const sl = container.querySelector('[role="slider"]')!
-    expect(sl.getAttribute('aria-valuemax')).toBe('9')
-    expect(sl.getAttribute('aria-valuetext')).toContain('이라고')
+    await act(async () => {
+      panelButtons()[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(container.querySelector('[role="slider"]')).toBeNull()
     const s12 = BASIC_STAGES.find((st) => st.no === 12)!
-    const last = s12.sections![8].sentences
-    expect(container.querySelector('[data-testid="sj-target"]')!.textContent).toBe(last.join(' '))
+    const book = s12.sections!.flatMap((sc) => sc.sentences)
+    expect(targetText()).not.toBe(book.join(' '))
+    expect(targetText().length).toBe(book.join(' ').length)
+    for (const t of book) expect(targetText()).toContain(t)
     expect(text()).toContain('12단계 조사')
     expect(text()).toContain('· 문장')
+    expect(text()).not.toContain('진행바를 누르거나 끌면')
   })
 
   it('부호까지 채점 — 예시 낱말 범위에서도 이다. 의 마침표를 빠뜨리면 탈자', async () => {
-    await open({ ...CFG, stage: 12, part: 'words', shuffle: false, minutes: 'all', from: 4 })
-    // 4번째 구간 '이다.' — 신이다. 섬이다. …
-    await typeAll('신이다 섬')
+    await open({ ...CFG, stage: 12, part: 'words', shuffle: false, minutes: 'all' })
+    const t = targetText()
+    const k = t.indexOf('이다.')
+    expect(k).toBeGreaterThan(0)
+    await typeAll(t.slice(0, k + 2)) // 마침표 앞까지 — 힌트는 그 낱말의 약어 타법
+    expect(text()).toMatch(/약어 \S+ — 초성/)
+    await typeAll(t.slice(0, k + 2) + t.slice(k + 3, k + 5)) // 마침표를 건너뛰고 다음 낱말
     expect(count(s.miss)).toBe(1)
-    expect(text()).toContain('약어 이다. — 초성 ㉿ + 중성 ㅣ + 종성 ㅂ')
   })
 })
 
