@@ -359,6 +359,15 @@
   font-size: 15px;
 }
 
+/* 끝까지 왔는데 자동 완주가 안 될 때 — 까닭과 끝내는 법 */
+.endBanner {
+  padding: 8px 14px;
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
 /* 결과 */
 .resultBack {
   position: fixed;

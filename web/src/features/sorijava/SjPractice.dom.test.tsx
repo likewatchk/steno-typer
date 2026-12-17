@@ -193,6 +193,91 @@ describe('소리자바 따라치기', () => {
     expect(text()).toContain('첨가 1')
   })
 
+  // 원문 끝이 한글 음절이면(마침표를 안 치는 1~11단계·낱말) 마지막 음절은 IME 조합 중으로 남는다 —
+  // 다음 키가 없어도 끝 음절이 맞게 완성됐으면 완주
+  it('마지막 음절이 조합 중인 채로 멈춰도, 끝 글자가 맞으면 잠깐 뒤 완주', async () => {
+    await open()
+    const full = buildSessionItems({ ...CFG, targetSyllables: 30 }).map((i) => i.t).join(' ')
+    const noDot = full.replace(/[.\s]+$/u, '') // 1단계는 부호를 채점하지 않으니 끝 마침표는 안 쳐도 된다
+    await typeAll(noDot.slice(0, -1))
+    expect(text()).not.toContain('완주')
+    await composeTo(noDot)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 450))
+    })
+    await frames()
+    expect(text()).toContain('완주')
+    expect(text()).toContain('100.0%')
+  })
+
+  it('끝 음절이 조합 중일 때 아직 완성 전(받침 전 꼴)이면 기다린다', async () => {
+    await open({ ...CFG, part: 'words' })
+    const full = buildSessionItems({ ...CFG, part: 'words', targetSyllables: 30 }).map((i) => i.t).join(' ')
+    const last = full.at(-1)!
+    // 끝 글자의 앞 꼴 (받침 빼기 또는 홑자음) — 아직 끝 글자가 될 수 있지만 같지 않다
+    const code = last.charCodeAt(0) - 0xac00
+    const partial = code % 28 ? String.fromCharCode(last.charCodeAt(0) - (code % 28)) : 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[Math.floor(code / 588)]
+    await typeAll(full.slice(0, -1))
+    await composeTo(full.slice(0, -1) + partial)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 450))
+    })
+    await frames()
+    expect(text()).not.toContain('완주')
+    await composeTo(full)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 450))
+    })
+    await frames()
+    expect(text()).toContain('완주')
+  })
+
+  it('조합 끝 이벤트가 안 와도(조합 상태가 남음) 마침표까지 다 쳤으면 완주', async () => {
+    await open()
+    const full = buildSessionItems({ ...CFG, targetSyllables: 30 }).map((i) => i.t).join(' ')
+    expect(full).toMatch(/[가-힣]\.$/u)
+    await typeAll(full.slice(0, -2))
+    await composeTo(full.slice(0, -1)) // 끝 음절 조합 중
+    await typeAll(full) // 마침표가 들어왔는데 compositionend 는 안 옴 — 조합 플래그만 남는다
+    expect(text()).toContain('완주')
+    expect(text()).toContain('100.0%')
+  })
+
+  it('끝까지 왔는데 끝 글자가 틀렸거나 더 쳤으면 왜 안 끝나는지 알려 준다', async () => {
+    await open()
+    const full = buildSessionItems({ ...CFG, targetSyllables: 30 }).map((i) => i.t).join(' ')
+    const chars = [...full]
+    let k = chars.length - 1
+    while (k > 0 && !/[가-힣]/.test(chars[k])) k--
+    expect(text()).not.toContain('끝까지 쳤습니다')
+    chars[k] = '꽝'
+    await typeAll(chars.join(''))
+    expect(text()).not.toContain('완주')
+    expect(text()).toContain('끝까지 쳤습니다')
+    expect(text()).toContain('마지막 글자')
+    await typeAll(full + '다')
+    expect(text()).not.toContain('완주')
+    expect(text()).toContain('끝에 더 친 글자')
+    await typeAll(full)
+    expect(text()).toContain('완주')
+  })
+
+  it('부호까지 채점하는 단계에서 끝 마침표만 남기고 멈추면 잠깐 뒤 마침표를 치라고 알린다', async () => {
+    const cfg = { ...CFG, stage: 12, part: 'sentences' as const }
+    await open(cfg)
+    const full = buildSessionItems({ ...cfg, targetSyllables: 30 }).map((i) => i.t).join(' ')
+    expect(full.endsWith('.')).toBe(true)
+    await typeAll(full.slice(0, -1))
+    expect(text()).not.toContain('끝까지 쳤습니다') // 치는 흐름 중엔 안 띄운다
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1150))
+    })
+    expect(text()).toContain('마지막 마침표를 치면 바로 끝납니다')
+    expect(text()).not.toContain('완주')
+    await typeAll(full)
+    expect(text()).toContain('완주')
+  })
+
   it('그만하기 순간 조합 중이던 홑자모는 첨가로 세지 않는다', async () => {
     await open()
     await typeAll('그자가다')

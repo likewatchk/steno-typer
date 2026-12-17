@@ -175,6 +175,14 @@ const EMPTY_VIEW: LiveView = { res: EMPTY, compAt: -1, compCls: null }
 const HANGUL_END_RE = /[가-힣ㄱ-ㅎㅏ-ㅣ]$/u
 const BARE_JAMO_RE = /^[ㄱ-ㅎㅏ-ㅣ]$/u
 
+/** 조합 중인 끝 음절이 원문 끝 글자와 같아진 뒤 완주까지 기다리는 시간 — 속기 주입 한 음절은 수 ms 안에 끝난다 */
+const SETTLE_MS = 300
+
+/** 끝 부호만 남기고 이만큼 멈추면 '부호까지 치면 끝난다' 고 알린다 */
+const END_IDLE_MS = 1000
+const END_PUNCT_RE = /^[^\p{L}\p{N}]$/u
+const PUNCT_NAME: Record<string, string> = { '.': '마침표', '?': '물음표', '!': '느낌표', ',': '쉼표' }
+
 /** 부호 타법 힌트인가 — 부호를 채점하지 않는 범위(전부 섞기)에서는 숨긴다 */
 // 앞에 고정 — '입니까?:'·'습니까?:' 는 부호가 아니라 약어라서 숨기지 않는다
 const PUNCT_HINT_RE = /^(띄어쓰기|마침표|쉼표|[?!%-]):/
@@ -249,6 +257,8 @@ function Run({
   const [view, setView] = useState<LiveView>(EMPTY_VIEW)
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [now, setNow] = useState(0)
+  /** 마지막 입력 시각 — 끝 부호만 남기고 멈췄는지 */
+  const [lastInputAt, setLastInputAt] = useState(0)
   const [ended, setEnded] = useState<Ended | null>(null)
   // 키보드로 시작 주제를 옮긴 뒤엔 진행바가 포커스 — 입력창이 아니라는 걸 처음부터 알린다
   const [focusLost, setFocusLost] = useState(focusBar)
@@ -261,8 +271,11 @@ function Run({
   const endedRef = useRef(false)
 
   // ---- 입력 → 채점 (rAF 로 합침) ----
-  /** @param final 종료 시점 — 조합 중인 음절도 포함해 마지막 입력까지 반영 */
-  function score(final: boolean): AlignResult | null {
+  /**
+   * @param final 종료 시점 — 조합 중인 음절도 포함해 마지막 입력까지 반영
+   * @returns r = 점수(확정분), comp = 점수에서 뺀 조합 중 끝 음절(없으면 null), v = 그 음절까지 넣은 화면용 결과
+   */
+  function score(final: boolean): { r: AlignResult; comp: string | null; v: AlignResult } | null {
     const h = inputRef.current
     if (!h) return null
     const raw = final ? stripDanglingJamo(h.value()) : h.value()
@@ -276,36 +289,62 @@ function Run({
       setStartedAt(t)
     }
     setNow(t) // 내 자수가 시계 틱(0.1초)을 기다리지 않게
+    setLastInputAt(t)
     const r = aligner.update(typed)
     setRes(r)
     if (!composing) {
       setView({ res: r, compAt: -1, compCls: null })
-    } else {
-      // 화면은 조합 중 음절까지 — 고쳐 치는 즉시 색이 바뀌고 커서가 나아간다.
-      // 아직 그 음절이 될 수 있는 자리엔 비용 0 으로 맞붙인다 ('ㄷ' 이 앞 오자 칸에 겹쳐 붙지 않게)
-      const comp = all[all.length - 1]
-      const norm = sess.norm
-      const fits = (j: number) => canBecomeSyllable(comp, norm[j], norm[j + 1])
-      const bare = BARE_JAMO_RE.test(comp)
-      const v = aligner.peek(fits, bare)
-      // 중복 타건(이미 맞은 자리에 다시 맞붙고 커서도 안 나아감)은 그 글자를 잠정으로 되돌리지 않는다
-      const dup = v.lastJ >= 0 && v.end <= r.end && r.status[v.lastJ] === ST_OK
-      const compAt = dup ? -1 : v.lastJ
-      // 맞을 수 있으면 잠정 정답, 홑자모인데 안 맞으면 아직 모름(흐릿), 완성형인데 안 맞으면 정렬대로 오자
-      const compCls = compAt < 0 ? null : fits(compAt) ? s.tent : bare ? s.pending : null
-      setView({ res: v, compAt, compCls })
+      return { r, comp: null, v: r }
     }
-    return r
+    // 화면은 조합 중 음절까지 — 고쳐 치는 즉시 색이 바뀌고 커서가 나아간다.
+    // 아직 그 음절이 될 수 있는 자리엔 비용 0 으로 맞붙인다 ('ㄷ' 이 앞 오자 칸에 겹쳐 붙지 않게)
+    const comp = all[all.length - 1]
+    const norm = sess.norm
+    const fits = (j: number) => canBecomeSyllable(comp, norm[j], norm[j + 1])
+    const bare = BARE_JAMO_RE.test(comp)
+    const v = aligner.peek(fits, bare)
+    // 중복 타건(이미 맞은 자리에 다시 맞붙고 커서도 안 나아감)은 그 글자를 잠정으로 되돌리지 않는다
+    const dup = v.lastJ >= 0 && v.end <= r.end && r.status[v.lastJ] === ST_OK
+    const compAt = dup ? -1 : v.lastJ
+    // 맞을 수 있으면 잠정 정답, 홑자모인데 안 맞으면 아직 모름(흐릿), 완성형인데 안 맞으면 정렬대로 오자
+    const compCls = compAt < 0 ? null : fits(compAt) ? s.tent : bare ? s.pending : null
+    setView({ res: v, compAt, compCls })
+    return { r, comp, v }
   }
+
+  /** 끝 음절이 조합 중인 채로 원문 끝에 닿았을 때 — 잠깐 기다렸다 완주 (그새 입력이 바뀌면 취소) */
+  const settleRef = useRef<number | null>(null)
+  function cancelSettle() {
+    if (settleRef.current !== null) window.clearTimeout(settleRef.current)
+    settleRef.current = null
+  }
+  useEffect(() => cancelSettle, [])
 
   function recompute() {
     pendingRef.current = false
+    cancelSettle()
     if (endedRef.current) return
     const h = inputRef.current
-    const r = score(false)
-    if (!r || !h) return
-    // 자동 완주: 끝까지 왔고 마지막 글자가 맞았을 때만 — 끝 직전 오타·중복 타건(꼬리 첨가)은 고칠 기회를 준다
-    if (m > 0 && r.end >= m && r.status[m - 1] === ST_OK && !r.tailExtra && !h.isComposing()) finish(true)
+    const out = score(false)
+    if (!out || !h || m === 0) return
+    const { r, comp, v } = out
+    // 자동 완주: 끝까지 왔고 마지막 글자가 맞았을 때만 — 끝 직전 오타·중복 타건(꼬리 첨가)은 고칠 기회를 준다.
+    // 조합 중 여부는 입력창 끝 글자로 판단 (끝이 부호면 조합 끝 이벤트가 안 와 플래그만 남아 있어도 완주)
+    if (comp === null) {
+      if (r.end >= m && r.status[m - 1] === ST_OK && !r.tailExtra) finish(true)
+      return
+    }
+    // 끝 음절이 IME 조합 중 — 마침표를 안 치는 범위·낱말은 그 음절을 확정할 다음 키가 오지 않는다.
+    // 조합 중 음절이 원문 끝 글자와 똑같아졌으면 잠깐 뒤 완주 (속기 주입 도중의 중간 꼴에서 끝내지 않게).
+    // 끝낸 시각은 그 음절이 들어온 때 — 기다린 시간은 기록에 넣지 않는다
+    if (comp === sess.norm[m - 1] && v.end >= m && v.lastJ === m - 1 && v.status[m - 1] === ST_OK && !v.tailExtra) {
+      const raw = h.value()
+      const at = performance.now()
+      settleRef.current = window.setTimeout(() => {
+        settleRef.current = null
+        if (!endedRef.current && inputRef.current?.value() === raw) finish(true, at)
+      }, SETTLE_MS)
+    }
   }
 
   function onDirty() {
@@ -315,12 +354,15 @@ function Run({
     }
   }
 
-  function finish(auto: boolean) {
+  /** @param at 끝낸 시각 — 조합 중 끝 음절 완주는 그 음절이 들어온 때 */
+  function finish(auto: boolean, at = performance.now()) {
     if (endedRef.current) return
-    if (!auto) score(true) // 그만하기·Esc — 아직 반영 안 된 마지막 입력까지 채점
+    cancelSettle()
+    // 그만하기·Esc, 조합 중 끝 음절 완주 — 아직 점수에 안 들어간 마지막 입력까지 채점
+    if (!auto || inputRef.current?.isComposing()) score(true)
     endedRef.current = true
     setJumpAsk(null)
-    setEnded({ at: performance.now(), auto })
+    setEnded({ at, auto })
   }
 
   // 조합 확정 뒤에 input 이 안 올 수 있다 — compositionend 에서도 다시 채점
@@ -396,6 +438,27 @@ function Run({
       ? `${config.stage}단계 ${stage.title}`
       : `${config.stage}단계 ${stage.title} · ${partLabel(config.stage, config.part)}${config.cumulative && config.stage > 1 && config.stage !== FIRST_APPLIED ? ' · 누적' : ''}`
   const running = startedAt !== null && ended === null
+  // 끝까지 왔는데 자동 완주가 안 되는 까닭 — 끝에 더 쳤거나, 끝 글자가 틀렸다 (조합 중이라 아직 모르는 글자는 빼고)
+  const vr = view.res
+  // 부호까지 채점하는 범위에서 끝 부호만 남기고 멈췄을 때도 (잠깐 멈춘 뒤에만 — 치는 흐름 중엔 안 띄운다)
+  const lastCh = sess.norm[m - 1] ?? ''
+  const endBlock = !running
+    ? null
+    : m > 1 && vr.end === m - 1 && END_PUNCT_RE.test(lastCh) && now - lastInputAt >= END_IDLE_MS
+      ? 'punct'
+      : m === 0 || vr.end < m
+        ? null
+        : vr.tailExtra
+          ? 'extra'
+          : vr.status[m - 1] !== ST_OK && !(view.compAt === m - 1 && view.compCls !== null)
+            ? 'last'
+            : null
+  const endHow =
+    endBlock === 'punct'
+      ? `마지막 ${PUNCT_NAME[lastCh] ?? '부호'}를 치면`
+      : endBlock === 'extra'
+        ? '끝에 더 친 글자를 지우면'
+        : '마지막 글자를 맞게 고치면'
 
   // 진행바 묶음 지도 — 시작 주제 고르기
   const grouped = sess.segs.length >= 2
@@ -521,6 +584,12 @@ function Run({
       {res.capped && ended === null && (
         <div className={s.capBanner} role="alert">
           입력이 원문보다 너무 많아 더 친 글자는 채점하지 못합니다 — 그만하기(Esc)를 눌러 결과를 보세요
+        </div>
+      )}
+
+      {endBlock && !res.capped && (
+        <div className={s.endBanner} role="status">
+          끝까지 쳤습니다 — {endHow} 바로 끝납니다 · 이대로 끝내려면 그만하기(Esc)
         </div>
       )}
 
