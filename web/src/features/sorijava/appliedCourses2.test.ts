@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { decomposeSyllable } from '../../lib/hangul.ts'
 import { APPLIED2_STAGES, SPEED_STAGES } from './appliedCourses2.ts'
-import { BASIC_STAGES, buildSessionItems, effectivePart, prevStagesFor, scoreOptsFor, stageGroups, syllableCount, type StageSection } from './basicCourses.ts'
+import { BASIC_STAGES, buildSessionItems, effectivePart, prevStagesFor, scoreOptsFor, stageGroups, stageItems, syllableCount, type StageSection } from './basicCourses.ts'
+
+/** 섞기 시험이 운에 달리지 않게 — 정해진 난수 */
+const seeded = () => {
+  let x = 42
+  return () => ((x = (x * 1103515245 + 12345) % 2 ** 31) / 2 ** 31)
+}
 
 const jong = (ch: string | undefined) => (ch ? (decomposeSyllable(ch)?.[2] ?? null) : null)
 const open = (ch: string | undefined) => jong(ch) === '' // 받침 없는 한글 글자
@@ -125,19 +131,29 @@ describe('속도향상 단문연습 (33단계)', () => {
     expect(prevStagesFor(33)).toEqual([])
     const all = st.sections!.flatMap((sc) => sc.sentences)
     for (const shuffle of [true, false]) {
-      const items = buildSessionItems({ stage: 33, part: 'words', cumulative: true, shuffle, targetSyllables: 'all' })
+      const items = buildSessionItems({ stage: 33, part: 'words', cumulative: true, shuffle, targetSyllables: 'all', rand: seeded() })
       expect(items.length).toBe(90)
       expect(items.map((i) => i.t).sort()).toEqual(all.slice().sort())
       expect(items.map((i) => i.t)).not.toEqual(all)
     }
     expect(scoreOptsFor('sentences', 33).punct).toBe(true)
   })
+
+  it('연습 힌트 — 단문마다 교재 번호와 쪽 (1~30번 p167 · 31~60번 p168 · 61~90번 p169)', () => {
+    const items = stageItems(st, 'sentences')
+    expect(items.map((i) => i.k)).toEqual(Array.from({ length: 90 }, (_, n) => `${n + 1}번`))
+    expect(items[0].h).toBe('교재 p167')
+    expect(items[29].h).toBe('교재 p167')
+    expect(items[30].h).toBe('교재 p168')
+    expect(items[89].h).toBe('교재 p169')
+    expect(items[56].t).toBe(st.sections![5].sentences[6])
+  })
 })
 
 describe('속도향상 단문 분량', () => {
   it('분 단위는 섞인 단문에서 그만큼 — 1·2·3·5분이 다르게 늘어나고 1번 구간에 몰리지 않는다', () => {
     const opts = scoreOptsFor('sentences', 33)
-    const syl = (n: number) => buildSessionItems({ stage: 33, part: 'sentences', cumulative: false, shuffle: false, targetSyllables: n })
+    const syl = (n: number) => buildSessionItems({ stage: 33, part: 'sentences', cumulative: false, shuffle: false, targetSyllables: n, rand: seeded() })
     const lens = [100, 200, 300, 500].map((n) => syl(n).reduce((m, i) => m + syllableCount(i.t, opts), 0))
     for (let k = 1; k < lens.length; k++) expect(lens[k]).toBeGreaterThan(lens[k - 1])
     lens.forEach((l, k) => expect(l).toBeLessThan([100, 200, 300, 500][k] + 40))
@@ -151,10 +167,10 @@ describe('응용약어연습 2 본문', () => {
     it(`${st.no}단계 — 범위마다 단계 전체를 섞어서, 분량 목표 채움`, () => {
       const n = st.sections!.length
       for (const part of ['words', 'abbr', 'sentences', 'mix'] as const) {
-        const items = buildSessionItems({ stage: st.no, part, cumulative: false, shuffle: false, targetSyllables: 'all' })
+        const items = buildSessionItems({ stage: st.no, part, cumulative: false, shuffle: false, targetSyllables: 'all', rand: seeded() })
         const runs = items.map((i) => i.g!).filter((g, k, a) => k === 0 || a[k - 1] !== g)
         expect(runs.length, part).toBeGreaterThan(n)
-        const t = buildSessionItems({ stage: st.no, part, cumulative: true, shuffle: true, targetSyllables: 300 })
+        const t = buildSessionItems({ stage: st.no, part, cumulative: true, shuffle: true, targetSyllables: 300, rand: seeded() })
         expect(t.reduce((m, i) => m + syllableCount(i.t, scoreOptsFor(part, st.no)), 0)).toBeGreaterThanOrEqual(300)
       }
     })

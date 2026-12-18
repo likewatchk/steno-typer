@@ -295,8 +295,9 @@
   color: var(--text);
 }
 
-/* 좁은 화면 — 타법 설명이 잘리지 않게 두 줄 (높이 고정 — 항목마다 입력창이 오르내리지 않게) */
-@media (max-width: 720px) {
+/* 가장 긴 타법 설명(누적 복습의 숫자 약어 ≈ 950px)이 한 줄에 안 들어가는 폭 — 잘리지 않게 두 줄
+   (높이 고정 — 항목마다 입력창이 오르내리지 않게) */
+@media (max-width: 1000px) {
   .hintBar {
     display: -webkit-box;
     height: 2.8em;
@@ -383,6 +384,10 @@
 .result {
   outline: none;
   width: min(460px, 100%);
+  /* 낮은 화면에서도 버튼이 잘리지 않게 — 넘치면 패널 안에서 스크롤 */
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -442,6 +447,13 @@
   margin: 0;
   font-size: 12px;
   color: var(--text-dim);
+}
+
+.capNote {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sj-miss);
 }
 
 .resultBtns {

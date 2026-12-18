@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { LiveAligner, ROW_BUDGET_BYTES, maxTypedFor, ST_MISS, ST_OK, ST_PENDING, ST_SUB, buildTarget, examAccuracy, normalizeTyped } from './liveAlign.ts'
 
 const run = (target: string, typed: string) => {
@@ -210,6 +210,31 @@ describe('입력 상한', () => {
     expect(a.peek(() => true).typed).toBe(cap)
     // 지워서 상한 안으로 돌아오면 해제
     expect(a.update(Array(10).fill('흐')).capped).toBe(false)
+  })
+
+  it('예산 안인데도 메모리가 모자라 행을 못 만들면 — 던지지 않고 만든 데까지만 채점, capped 로 알린다', () => {
+    const a = new LiveAligner(target)
+    a.update([...'가나다'])
+    const Real = Uint16Array
+    let left = 2 // 행 두 개만 더 만들 수 있는 기기
+    vi.stubGlobal('Uint16Array', function (len: number) {
+      if (left-- <= 0) throw new RangeError('Array buffer allocation failed')
+      return new Real(len)
+    })
+    try {
+      const r = a.update([...'가나다라마바사'])
+      expect(r.capped).toBe(true)
+      expect(r.typed).toBe(5)
+      expect(r.ok).toBe(5)
+      // 잠정 음절(조합 중)도 확정분 그대로
+      expect(a.peek(() => true).typed).toBe(5)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    // 메모리가 돌아오면 이어서 채점
+    const r = a.update([...'가나다라마바사'])
+    expect(r.capped).toBe(false)
+    expect(r.ok).toBe(7)
   })
 
   it('상한은 메모리 예산 안에서 최대 — Uint16 비용도 넘치지 않는다', () => {

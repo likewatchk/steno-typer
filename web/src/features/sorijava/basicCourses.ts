@@ -17,9 +17,9 @@ export interface SjItem {
   t: string
   /** 약어 타법 힌트 (표시 전용) */
   h?: string
-  /** 힌트에 보일 약어 이름 — 없으면 t (약어 낱말 자체). 총정리 문장은 문장이 길어 약어만 */
+  /** 힌트에 보일 약어 이름 — 없으면 t (약어 낱말 자체). 총정리 문장은 문장이 길어 약어만. 33단계는 교재 단문 번호 */
   k?: string
-  /** 묶음 번호 — 11단계: 배운 교재 단계 (본문을 묶음 순서로 늘어놓고 진행바 구간을 나누는 기준). 12단계~: 약어 구간 번호 (표시용) */
+  /** 묶음 번호 — 11단계: 배운 교재 단계 (본문을 묶음 순서로 늘어놓고 진행바 구간을 나누는 기준). 12단계~: 약어 구간 번호 (본문 순서와는 상관없음) */
   g?: number
 }
 
@@ -481,7 +481,7 @@ export function isReviewStage(stage: BasicStage | undefined): boolean {
   return !!stage?.drills
 }
 
-/** 응용약어 단계인가 — 약어가 부호를 포함하므로 늘 부호까지 채점 */
+/** 구간(sections)으로 된 단계인가 — 응용약어(12~32단계)와 속도향상 단문(33단계) */
 export function isAppliedStage(stage: BasicStage | undefined): boolean {
   return !!stage?.sections
 }
@@ -561,7 +561,11 @@ function sectionItems(sec: StageSection, part: CoursePart, g: number): SjItem[] 
 /** 한 단계의 연습 항목 — part 별. 총정리 단계는 고른 약어(pick)의 문장 */
 export function stageItems(stage: BasicStage, part: CoursePart, pick: AbbrPick = PICK_ALL): SjItem[] {
   if (stage.drills) return drillsFor(pick).flatMap(drillItems)
-  if (stage.sections) return stage.sections.flatMap((sec, i) => sectionItems(sec, part, i + 1))
+  if (stage.sections) {
+    const items = stage.sections.flatMap((sec, i) => sectionItems(sec, part, i + 1))
+    // 속도향상 단문: 힌트 이름은 교재 단문 번호 (구간이 교재 순서 그대로라 차례가 곧 번호)
+    return stage.sentencesOnly ? items.map((it, n) => ({ ...it, k: `${n + 1}번` })) : items
+  }
   const words = [...stage.bookWords, ...stage.extra].map((t) => ({ t }))
   const sents = stage.sentences.map((t) => ({ t }))
   switch (part) {
@@ -630,9 +634,59 @@ export type Minutes = 'all' | 1 | 2 | 3 | 5
 const MAX_ITEMS = 20_000
 
 /**
+ * 섞기 — 같은 글이 여러 번 든 범위(응용약어의 약어 되풀이: 약어마다 5번)는 그 글을 고르게 벌려 놓는다.
+ * c번 나오는 글의 i번째를 전체의 i/c ~ (i+1)/c 구간 안 아무 데나 — 한 약어가 몰려 나오거나
+ * 짧은 분량에서 통째로 빠지지 않게. 겹치는 글이 없으면 보통 섞기와 같다.
+ */
+function spreadShuffle(items: SjItem[], rand: () => number): SjItem[] {
+  const count = new Map<string, number>()
+  for (const it of items) count.set(it.t, (count.get(it.t) ?? 0) + 1)
+  const mixed = shuffle(items, rand)
+  if (count.size === items.length) return mixed
+  const seen = new Map<string, number>()
+  return mixed
+    .map((it) => {
+      const i = seen.get(it.t) ?? 0
+      seen.set(it.t, i + 1)
+      return { it, x: (i + rand()) / count.get(it.t)! }
+    })
+    .sort((a, b) => a.x - b.x)
+    .map((e) => e.it)
+}
+
+/**
+ * 두 열을 각자의 순서는 지키면서 고르게 끼워 넣는다 — 어디서 끊어도 두 열의 비율이 전체 비율과 한 항목 안팎.
+ * (누적: 현재 단계와 복습이 번갈아 나오다시피 — 짧은 분량에서도 복습만 몰려 나오지 않는다)
+ */
+function interleave(a: SjItem[], b: SjItem[], rand: () => number): SjItem[] {
+  const at = (arr: SjItem[]) => arr.map((it, r) => ({ it, x: (r + rand()) / arr.length }))
+  return [...at(a), ...at(b)].sort((p, q) => p.x - q.x).map((e) => e.it)
+}
+
+/** 같은 글이 바로 이어 나오지 않게 — 겹치면 앞뒤와 안 겹치는 다른 자리의 글과 맞바꾼다 (바꿀 데가 없으면 그대로) */
+function declump(seq: SjItem[], before: string | undefined): SjItem[] {
+  const n = seq.length
+  const clash = (k: number) => k >= 0 && k < n && seq[k].t === (k === 0 ? before : seq[k - 1].t)
+  const swap = (i: number, j: number) => {
+    ;[seq[i], seq[j]] = [seq[j], seq[i]]
+  }
+  for (let i = 0; i < n; i++) {
+    if (!clash(i)) continue
+    for (let d = 1; d < n; d++) {
+      const j = (i + d) % n
+      swap(i, j)
+      if (!clash(i) && !clash(i + 1) && !clash(j) && !clash(j + 1)) break
+      swap(i, j)
+    }
+  }
+  return seq
+}
+
+/**
  * 연습 본문 항목 열 만들기.
  * 누적이 켜지면 매 바퀴마다 현재 단계 항목 전부 + 앞 단계에서 같은 수만큼 새로 표본 —
- * 현재 단계 비중을 절반 이상 유지하면서, 긴 세션에서는 앞 단계 항목이 고루 나온다.
+ * 섞기면 둘을 고르게 끼워 넣어 어디서 끊어도 현재 단계가 절반쯤이고, 긴 세션에서는 앞 단계 항목이 고루 나온다.
+ * 섞을 때는 같은 글이 바로 이어 나오지 않게 한다 (바퀴가 바뀌는 자리도).
  * 11단계는 교재 단계 묶음 순서 (진행바 구간), 12단계~는 단계 전체를 늘 섞는다.
  */
 export function buildSessionItems(o: BuildOptions): SjItem[] {
@@ -646,19 +700,20 @@ export function buildSessionItems(o: BuildOptions): SjItem[] {
   const own = stageItems(cur, part, o.pick)
   if (own.length === 0) return []
   const prev = o.cumulative ? prevItems(o.stage, part) : []
-  // 전부 = 한 바퀴 (현재 단계 전부 + 누적이면 앞 단계에서 같은 수만큼)
-  if (o.targetSyllables === 'all') {
-    const pool = prev.length > 0 ? [...own, ...shuffle(prev, rand).slice(0, own.length)] : own
-    return doShuffle ? shuffle(pool, rand) : pool.slice()
+  /** 한 바퀴 — 현재 단계 전부 + 누적이면 앞 단계에서 같은 수만큼 (매 바퀴 새로 뽑고 새로 섞는다) */
+  const lap = (before: string | undefined): SjItem[] => {
+    const review = prev.length > 0 ? shuffle(prev, rand).slice(0, own.length) : []
+    if (!doShuffle) return [...own, ...review]
+    const mine = spreadShuffle(own, rand)
+    return declump(review.length > 0 ? interleave(mine, spreadShuffle(review, rand), rand) : mine, before)
   }
+  if (o.targetSyllables === 'all') return lap(undefined)
   const target = Number.isNaN(o.targetSyllables) ? 1 : Math.max(1, o.targetSyllables) // Infinity 는 MAX_ITEMS 가 막는다
   const out: SjItem[] = []
   let total = 0
-  // 분량을 채울 때까지 (섞기면 매 바퀴 새로 섞음, 누적이면 앞 단계도 매 바퀴 새로 뽑음)
+  // 분량을 채울 때까지 한 바퀴씩
   while (total < target && out.length < MAX_ITEMS) {
-    let pool = own
-    if (prev.length > 0) pool = [...own, ...shuffle(prev, rand).slice(0, own.length)]
-    const seq = doShuffle ? shuffle(pool, rand) : pool
+    const seq = lap(out[out.length - 1]?.t)
     for (const it of seq) {
       out.push(it)
       total += syllableCount(it.t, opts)

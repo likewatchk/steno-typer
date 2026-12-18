@@ -109,4 +109,51 @@ describe('buildSessionItems', () => {
     const items = buildSessionItems({ stage: 1, part: 'sentences', cumulative: false, shuffle: false, targetSyllables: 10 })
     expect(items[0].t).toBe(BASIC_STAGES[0].sentences[0])
   })
+
+  it('섞으면 같은 글이 바로 이어 나오지 않는다 — 바퀴가 바뀌는 자리, 약어 되풀이(같은 글 5번), 누적에서도', () => {
+    const rand = seeded()
+    for (const st of BASIC_STAGES.filter((s) => !s.drills)) {
+      for (const part of ['words', 'abbr', 'sentences', 'mix'] as const) {
+        for (const cumulative of [false, true]) {
+          const items = buildSessionItems({ stage: st.no, part, cumulative, shuffle: true, targetSyllables: 1500, rand })
+          const twice = items.filter((it, k) => k > 0 && items[k - 1].t === it.t).map((it) => it.t)
+          expect(twice, `${st.no}단계 ${part}${cumulative ? ' 누적' : ''}`).toEqual([])
+        }
+      }
+    }
+  })
+
+  it('12단계~ 약어 범위 — 약어마다 되풀이가 한데 몰리지 않고 본문 전체에 고루 퍼진다', () => {
+    for (const no of [12, 20, 32]) {
+      const st = BASIC_STAGES.find((s) => s.no === no)!
+      const items = buildSessionItems({ stage: no, part: 'abbr', cumulative: false, shuffle: true, targetSyllables: 'all', rand: seeded() })
+      const n = items.length
+      const where = new Map<string, number[]>()
+      items.forEach((it, k) => where.set(it.t, [...(where.get(it.t) ?? []), k]))
+      expect(where.size, `${no}단계`).toBeGreaterThanOrEqual(st.sections!.length)
+      for (const [t, at] of where) {
+        // c번 나오는 약어의 i번째는 본문의 i/c ~ (i+1)/c 구간에 (이웃과 맞바꾼 한두 칸은 봐준다)
+        at.forEach((k, i) => {
+          expect(k, `${no}단계 '${t}' ${i + 1}번째`).toBeGreaterThanOrEqual((i * n) / at.length - 2)
+          expect(k, `${no}단계 '${t}' ${i + 1}번째`).toBeLessThan(((i + 1) * n) / at.length + 2)
+        })
+      }
+      // 1분 분량만 쳐도 약어가 골고루 — 앞에서부터 약어 수만큼은 거의 다 다른 약어
+      expect(new Set(items.slice(0, where.size).map((it) => it.t)).size, `${no}단계 앞부분`).toBeGreaterThanOrEqual(where.size - 2)
+    }
+  })
+
+  it('누적 — 현재 단계와 복습이 처음부터 번갈아 나온다 (어디서 끊어도 반반, 한 항목 차이)', () => {
+    for (const target of ['all', 60, 2000] as const) {
+      const items = buildSessionItems({ stage: 20, part: 'mix', cumulative: true, shuffle: true, targetSyllables: target, rand: seeded() })
+      let own = 0
+      let review = 0
+      for (const it of items) {
+        if (/^\d+단계 · /.test(it.h ?? '')) review++
+        else own++
+        expect(Math.abs(own - review), `${target}: ${own + review}번째`).toBeLessThanOrEqual(2)
+      }
+      expect(review).toBeGreaterThan(0)
+    }
+  })
 })

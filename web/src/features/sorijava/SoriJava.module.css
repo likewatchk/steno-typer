@@ -113,14 +113,65 @@
 .caption {
   font-size: 12px;
   color: var(--text-dim);
+  text-align: center;
+}
+
+/* 단계 목록 위 — 설정 칸과 나란히 (설정 칸·시작 버튼이 첫 화면에 들게) */
+.kbdMain {
+  grid-area: kbd;
+}
+
+/* 설정 칸 약어 목록에서 누른 줄 바로 아래 — 글쇠만 작게 */
+.kbdMini {
+  padding: 8px;
+  gap: 5px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--bg);
+}
+
+.kbdMini .handLabel {
+  display: none;
+}
+
+.kbdMini .hands {
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+
+.kbdMini .hand {
+  gap: 3px;
+}
+
+.kbdMini .keyRow,
+.kbdMini .thumbs {
+  gap: 3px;
+}
+
+.kbdMini .key {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.kbdMini .thumbs .key {
+  height: 26px;
+  border-radius: 999px;
+}
+
+.kbdMini .thumbGap {
+  width: 10px;
 }
 
 /* ---- 본문 그리드 ---- */
 .grid {
   display: grid;
-  grid-template-columns: 1fr 400px;
-  /* 설정 칸은 두 줄(단계 목록 + 다음 과정)에 걸친다 — 붙어 따라오는 범위가 페이지 끝까지 */
+  grid-template-columns: minmax(0, 1fr) 400px;
+  /* 설정 칸은 왼쪽 세 줄(키보드 그림 + 단계 목록 + 다음 과정)에 걸친다 — 붙어 따라오는 범위가 페이지 끝까지 */
   grid-template-areas:
+    'kbd panel'
     'list panel'
     'later panel';
   gap: 22px;
@@ -168,6 +219,13 @@
 
 .step:hover {
   background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+/* 테두리가 둥근 칸(overflow: hidden) 안의 줄 — 초점 테두리가 잘리지 않게 안쪽으로 */
+.step:focus-visible,
+.secRow:focus-visible,
+.seg button:focus-visible {
+  outline-offset: -2px;
 }
 
 .stepOn,
@@ -244,7 +302,6 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -434,10 +491,30 @@
   padding: 2px 9px;
 }
 
+/* 왼쪽 열이 좁아지는 폭 — 두 손이 두 줄로 갈라지지 않게 글쇠를 줄인다 */
+@media (min-width: 861px) and (max-width: 1000px) {
+  .kbdMain {
+    padding: 12px;
+  }
+  .kbdMain .key {
+    width: 30px;
+    height: 32px;
+    font-size: 15px;
+  }
+  .kbdMain .hands {
+    gap: 14px;
+  }
+}
+
 @media (max-width: 860px) {
+  .page {
+    /* 아래에 떠 있는 시작 버튼에 끝 내용이 가리지 않게 */
+    padding-bottom: 104px;
+  }
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
+      'kbd'
       'list'
       'panel'
       'later';
@@ -449,6 +526,15 @@
   .panelBody {
     overflow: visible;
   }
+  /* 한 줄로 쌓이면 설정 칸이 단계 목록 아래 — 시작 버튼은 화면 아래에 띄워 어디서든 바로 누르게 */
+  .start {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    z-index: 20;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
+  }
   .laterRow {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -456,7 +542,7 @@
 
 @media (max-width: 560px) {
   .page {
-    padding: 16px 16px 48px;
+    padding: 16px 16px 104px;
   }
   .hero {
     padding: 18px;
@@ -471,6 +557,17 @@
   }
   .hands {
     gap: 14px;
+  }
+  .kbdMini .key {
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+  }
+  .kbdMini .thumbs .key {
+    height: 24px;
+  }
+  .kbdMini .hands {
+    gap: 10px;
   }
   .laterRow {
     grid-template-columns: 1fr;
@@ -501,7 +598,7 @@
   margin-top: 22px;
 }
 
-/* 12단계~ 약어 구간 목록 — 눌러서 그 약어부터 */
+/* 12단계~ 약어·타법 목록 — 누르면 그 타법 글쇠가 바로 아래에 펼쳐진다 */
 .secs {
   display: flex;
   flex-direction: column;
@@ -522,7 +619,12 @@
   text-align: left;
 }
 
-.secRow + .secRow {
+.secItem {
+  display: flex;
+  flex-direction: column;
+}
+
+.secItem + .secItem {
   border-top: 1px solid var(--border);
 }
 

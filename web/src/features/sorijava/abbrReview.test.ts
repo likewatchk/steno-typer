@@ -9,8 +9,10 @@ import {
   NEW_JUNG,
   buildSessionItems,
   effectivePart,
+  prevStagesFor,
   scoreOptsFor,
   stageGroups,
+  stageItems,
   syllableCount,
 } from './basicCourses.ts'
 
@@ -257,9 +259,16 @@ describe('실시간 채점 메모리', () => {
     let maxM = 0
     for (const st of BASIC_STAGES) {
       for (const part of parts) {
-        const items = buildSessionItems({ stage: st.no, part, cumulative: true, shuffle: false, targetSyllables: 'all' })
         // 실제 채점과 같은 셈 — 총정리는 늘 약어, 응용약어는 늘 부호까지
-        const m = items.reduce((n, i) => n + syllableCount(i.t, scoreOptsFor(effectivePart(st.no, part), st.no)), 0)
+        const ep = effectivePart(st.no, part)
+        const opts = scoreOptsFor(ep, st.no)
+        const own = buildSessionItems({ stage: st.no, part, cumulative: false, shuffle: false, targetSyllables: 'all' })
+        // 누적 복습은 앞 단계에서 매번 새로 뽑는다 — 가장 긴 항목만 뽑힌 최악의 경우로 잰다 (운에 달리지 않게)
+        const prev = prevStagesFor(st.no)
+          .flatMap((p) => stageItems(p, ep))
+          .map((i) => syllableCount(i.t, opts))
+          .sort((x, y) => y - x)
+        const m = own.reduce((n, i) => n + syllableCount(i.t, opts), 0) + prev.slice(0, own.length).reduce((n, x) => n + x, 0)
         maxM = Math.max(maxM, m)
         const cap = maxTypedFor(m)
         expect(cap, `${st.no}단계 ${part} 원문 ${m}음절`).toBeGreaterThanOrEqual(m * 4)

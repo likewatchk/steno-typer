@@ -505,7 +505,8 @@ const SPEED_SECTIONS: StageSection[] = Array.from({ length: SPEED.length / 10 },
   return {
     id: `s33-${i + 1}`,
     label: `${a}~${b}`,
-    h: `교재 p${167 + Math.floor(i / 3)} 단문 ${a}~${b}번`,
+    // 연습 힌트: '단문 57번 — 교재 p168' (번호는 basicCourses.stageItems 가 붙인다)
+    h: `교재 p${167 + Math.floor(i / 3)}`,
     keys: [],
     words: [],
     book: 0,

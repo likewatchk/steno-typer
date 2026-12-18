@@ -5,13 +5,14 @@
 import 'fake-indexeddb/auto'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../app/App.tsx'
 import { useApp } from '../../app/store.ts'
 import { ABBR_DRILLS } from './abbrReview.ts'
-import { BASIC_STAGES, buildSessionItems } from './basicCourses.ts'
+import { BASIC_STAGES, buildSessionItems, stageItems } from './basicCourses.ts'
 import { DEFAULT_SJ, loadSj, saveSj, type SjConfig } from './sjPrefs.ts'
 import s from './SjPractice.module.css'
+import g from './SoriJava.module.css'
 
 let container: HTMLDivElement
 let root: Root
@@ -175,10 +176,16 @@ describe('소리자바 따라치기', () => {
     expect(text()).toContain('완주')
     const again = [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith('다시 하기'))! as HTMLButtonElement
     expect(again.disabled).toBe(true)
+    // 그만하려고 누르던 Esc 가 완주와 겹쳐도 결과를 건너뛰고 나가지 않는다
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect(useApp.getState().screen.name).toBe('sjPractice')
+    expect(text()).toContain('완주')
     await act(async () => {
       await new Promise((r) => setTimeout(r, 800))
     })
     expect(again.disabled).toBe(false)
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect(useApp.getState().screen.name).toBe('home')
   })
 
   it('같은 프레임에 마지막 글자가 두 번 들어와도(중복 타건) 완주로 치지 않는다', async () => {
@@ -224,12 +231,63 @@ describe('소리자바 따라치기', () => {
     })
     await frames()
     expect(text()).not.toContain('완주')
+    expect(text()).not.toContain('끝까지 쳤습니다') // 치는 흐름 중엔 안 띄운다
+    // 그대로 멈춰 있으면 — 왜 안 끝나는지 알려 준다 (그만하기를 눌러야 하는 줄 알지 않게)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 750))
+    })
+    expect(text()).toContain(`끝까지 쳤습니다 — 마지막 글자(${last})를 마저 치면 바로 끝납니다`)
     await composeTo(full)
+    expect(text()).not.toContain('끝까지 쳤습니다')
     await act(async () => {
       await new Promise((r) => setTimeout(r, 450))
     })
     await frames()
     expect(text()).toContain('완주')
+  })
+
+  it('끝 음절을 기다리는 사이 조합이 풀려도(다시 채점되기 전) 끝 음절까지 점수에 넣고 완주', async () => {
+    await open()
+    const full = buildSessionItems({ ...CFG, targetSyllables: 30 }).map((i) => i.t).join(' ')
+    const noDot = full.replace(/[.\s]+$/u, '')
+    await typeAll(noDot.slice(0, -1))
+    await composeTo(noDot)
+    // 조합 끝(포커스 이동·한영 전환) 뒤 화면 갱신이 밀린 채로 기다림이 끝난다
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0)
+    try {
+      const ta = container.querySelector('textarea')!
+      act(() => {
+        ta.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }))
+      })
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 450))
+      })
+    } finally {
+      raf.mockRestore()
+    }
+    await frames()
+    expect(text()).toContain('완주')
+    expect(text()).toContain('100.0%')
+    expect(text()).toContain('0 · 0 · 0')
+  })
+
+  it('끝까지 다 치고 안내를 읽다가 그만하기 — 걸린 시간은 마지막 입력까지만 (자수가 깎이지 않는다)', async () => {
+    await open()
+    const full = buildSessionItems({ ...CFG, targetSyllables: 30 }).map((i) => i.t).join(' ')
+    const chars = [...full]
+    let k = chars.length - 1
+    while (k > 0 && !/[가-힣]/.test(chars[k])) k--
+    chars[k] = '꽝'
+    await typeAll(chars.join('').slice(0, 5))
+    await typeAll(chars.join(''))
+    expect(text()).toContain('끝까지 쳤습니다')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1100))
+    })
+    const btn = [...container.querySelectorAll('button')].find((b) => b.textContent === '그만하기')!
+    act(() => btn.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(text()).toContain('완주!')
+    expect(text()).toContain('걸린 시간0:00')
   })
 
   it('조합 끝 이벤트가 안 와도(조합 상태가 남음) 마침표까지 다 쳤으면 완주', async () => {
@@ -492,6 +550,13 @@ describe('진행바로 시작 주제 고르기 (묶음 단계)', () => {
     keyOnActive('ArrowLeft') // 처음에서 더 왼쪽 — 아무 일 없음
     await frames()
     expect(firstLine().startsWith(firstOf(1))).toBe(true)
+    // 위·아래 화살표는 슬라이더 관례대로 — 위 = 다음(값 올림), 아래 = 이전
+    keyOnActive('ArrowUp')
+    await frames()
+    expect(firstLine().startsWith(firstOf(2))).toBe(true)
+    keyOnActive('ArrowDown')
+    await frames()
+    expect(firstLine().startsWith(firstOf(1))).toBe(true)
     // 진행바에 포커스가 있다는 걸 알리고, 글자를 치기 시작하면 입력창으로 넘긴다
     expect(text()).toContain('입력 포커스가 풀렸습니다')
     keyOnActive('가')
@@ -571,10 +636,18 @@ describe('응용약어 12~18단계', () => {
     act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(text()).toContain("강조된 글쇠가 '이라고' 타법입니다")
     expect(row.getAttribute('aria-pressed')).toBe('true')
+    // 누른 줄 바로 아래에도 그 타법 글쇠 (큰 키보드 그림은 목록을 내리면 화면 밖)
+    const mini = container.querySelector('[aria-label="약어 타법"] figure')!
+    expect(mini.getAttribute('aria-label')).toBe("'이라고' 타법 글쇠")
+    expect(row.parentElement!.contains(mini)).toBe(true)
+    const onKeys = (fig: Element) => [...fig.querySelectorAll(`.${g.keyOn}`)].map((k) => k.textContent).join('')
+    expect(onKeys(mini).length).toBeGreaterThan(0)
+    expect(onKeys(mini)).toBe(onKeys(container.querySelector('figure')!))
     expect(loadSj().from).toBe(0)
     expect(text()).not.toContain('시작 주제')
     act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(text()).toContain('강조된 글쇠가 이 단계 약어에 쓰는 자리입니다')
+    expect(container.querySelector('[aria-label="약어 타법"] figure')).toBeNull()
     const shuffleBox = [...container.querySelectorAll('label')].find((l) => l.textContent?.startsWith('섞기'))!
     const box = shuffleBox.querySelector('input') as HTMLInputElement
     expect(box.checked).toBe(true)
@@ -614,6 +687,118 @@ describe('응용약어 12~18단계', () => {
 })
 
 describe('소리자바 가이드', () => {
+  const stepBtn = (title: string) => [...container.querySelectorAll('ol button')].find((b) => b.textContent?.includes(title))!
+  const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  const pressed = (label: string) =>
+    [...container.querySelectorAll(`[aria-label="${label}"] button`)].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
+
+  it('펼쳐 둔 약어 타법은 다른 단계로 옮기면 접힌다 — 같은 이름의 약어가 다음 단계에서 저절로 펼쳐지지 않게', async () => {
+    saveSj({ ...DEFAULT_SJ, stage: 12 })
+    await act(async () => {
+      root.render(<App />)
+    })
+    const rows = () => [...container.querySelectorAll('[aria-label="약어 타법"] button')]
+    const opened = () => container.querySelector('[aria-label="약어 타법"] figure')
+    click(rows()[0])
+    expect(opened()).toBeTruthy()
+    for (const st of BASIC_STAGES.filter((b) => b.no >= 13 && b.no <= 32)) {
+      click(stepBtn(st.title))
+      expect(text()).toContain(`${st.no}단계 연습 시작`)
+      expect(opened(), `${st.no}단계`).toBeNull()
+      expect(rows().every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true)
+      // 되돌아가도 접힌 채
+      click(stepBtn(BASIC_STAGES[st.no - 2].title))
+      expect(text()).toContain(`${st.no - 1}단계 연습 시작`)
+      expect(opened(), `${st.no - 1}단계로 되돌아옴`).toBeNull()
+      click(stepBtn(st.title))
+      click(rows()[0])
+      expect(opened()).toBeTruthy()
+    }
+  })
+
+  it('고른 값은 눌림 상태로도 알린다 (범위 · 분량 · 글 나타나기 · 자수)', async () => {
+    saveSj({ ...DEFAULT_SJ, stage: 3, part: 'sentences', minutes: 2, reveal: 'all', tasu: 150 })
+    await act(async () => {
+      root.render(<App />)
+    })
+    expect(pressed('연습 범위').length).toBe(1)
+    expect(pressed('분량')).toEqual(['2분'])
+    expect(pressed('글 나타나기').length).toBe(1)
+    expect([...container.querySelectorAll('button')].filter((b) => b.getAttribute('aria-pressed') === 'true' && b.textContent === '150').length).toBe(1)
+  })
+
+  it('분량 안내 — 누적 전부는 실제로 섞여 들어오는 만큼, 너무 적은 분량은 최소 30음절이라고 알린다', async () => {
+    // 2단계 낱말 누적: 앞 단계(1단계) 낱말이 2단계보다 적으면 전부, 많으면 2단계 수만큼
+    for (const stage of [2, 13, 20]) {
+      const cfg: SjConfig = { ...DEFAULT_SJ, stage, part: 'mix', cumulative: true, minutes: 'all' }
+      saveSj(cfg)
+      await act(async () => {
+        root.render(<App />)
+      })
+      const items = buildSessionItems({ ...cfg, targetSyllables: 'all' })
+      const own = stageItems(BASIC_STAGES[stage - 1], 'mix').length
+      const m = text().match(/이 범위 (\d+)항목 전부 한 번씩 \+ 앞 단계 (\d+)항목(?:에서 (\d+)개| 전부) ≈ (\d+)음절/)!
+      expect(m, `${stage}단계`).toBeTruthy()
+      expect(Number(m[1])).toBe(own)
+      expect(Number(m[3] ?? m[2])).toBe(items.length - own)
+      // 어림(앞 단계 평균 길이)이 실제 본문과 15% 안
+      const opts = { punct: stage >= 12 }
+      const real = items.reduce((n, it) => n + [...it.t].filter((ch) => /\S/.test(ch) && (opts.punct || /[가-힣ㄱ-ㅎㅏ-ㅣ0-9A-Za-z]/.test(ch))).length, 0)
+      expect(Math.abs(Number(m[4]) - real) / real, `${stage}단계 어림 ${m[4]} 실제 ${real}`).toBeLessThan(0.15)
+      act(() => root.unmount())
+      root = createRoot(container)
+    }
+    saveSj({ ...DEFAULT_SJ, stage: 1, tasu: 10, minutes: 1 })
+    await act(async () => {
+      root.render(<App />)
+    })
+    expect(text()).toContain('10자로 1분 ≈ 30음절 (최소 30음절)')
+    click([...container.querySelectorAll('[aria-label="분량"] button')].find((b) => b.textContent === '3분')!)
+    expect(text()).toContain('10자로 3분 ≈ 30음절')
+    expect(text()).not.toContain('최소 30음절')
+  })
+
+  it('연습하고 돌아오면 고르던 단계 자리로 — 스크롤을 다시 내리지 않게', async () => {
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0, writable: true })
+    try {
+      await act(async () => {
+        root.render(<App />)
+      })
+      expect(scrollTo).not.toHaveBeenCalled()
+      click(stepBtn('아랫줄 초성'))
+      ;(window as unknown as { scrollY: number }).scrollY = 640
+      click([...container.querySelectorAll('button')].find((b) => b.textContent === '3단계 연습 시작')!)
+      expect(useApp.getState().screen.name).toBe('sjPractice')
+      ;(window as unknown as { scrollY: number }).scrollY = 0
+      act(() => useApp.getState().go({ name: 'home' }))
+      expect(scrollTo).toHaveBeenCalledTimes(1)
+      expect(scrollTo).toHaveBeenCalledWith(0, 640)
+      // 한 번만 — 다른 화면에 다녀와도 다시 끌어내리지 않는다
+      act(() => root.unmount())
+      root = createRoot(container)
+      await act(async () => {
+        root.render(<App />)
+      })
+      expect(scrollTo).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+      delete (window as unknown as { scrollY?: number }).scrollY
+    }
+  })
+
+  it('33단계 — 연습 힌트는 지금 치는 단문의 교재 번호와 쪽', async () => {
+    await open({ ...CFG, stage: 33, minutes: 'all' })
+    const full = container.querySelector('[data-testid="sj-target"]')!.textContent!
+    const all = stageItems(BASIC_STAGES[32], 'sentences')
+    const first = all.find((it) => full.startsWith(it.t))!
+    const no = all.indexOf(first) + 1
+    await typeAll(full.slice(0, 2))
+    expect(text()).toContain(`단문 ${no}번 — 교재 p${no <= 30 ? 167 : no <= 60 ? 168 : 169}`)
+    expect(text()).not.toMatch(/약어 \d+번/)
+  })
+
   it('단계 선택 → 시작하면 따라치기 화면', async () => {
     await act(async () => {
       root.render(<App />)
@@ -677,5 +862,16 @@ describe('입력 상한 안내', () => {
     await frames()
     expect(text()).toContain('정확도')
     expect(container.querySelector('[role="alert"]')).toBeNull()
+    // 결과에도 남긴다 — 상한 뒤는 반영되지 않은 점수라는 것
+    expect(text()).toContain('상한을 넘은 뒷부분은 채점하지 못했습니다')
+  })
+
+  it('보통 결과에는 상한 안내가 없다', async () => {
+    await open()
+    await typeAll('그자가')
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    await frames()
+    expect(text()).toContain('연습 결과')
+    expect(text()).not.toContain('채점하지 못했습니다')
   })
 })

@@ -21,7 +21,6 @@ import StenoInput, { type StenoInputHandle } from '../typing/StenoInput.tsx'
 import { pickLabel } from './abbrReview.ts'
 import {
   BASIC_STAGES,
-  FIRST_APPLIED,
   buildSessionItems,
   effectivePart,
   groupSyllables,
@@ -29,6 +28,7 @@ import {
   isGroupedStage,
   isReviewStage,
   partLabel,
+  prevStagesFor,
   scoreOptsFor,
   stageGroups,
   targetSyllablesFor,
@@ -170,8 +170,10 @@ interface LiveView {
   compAt: number
   /** 그 자리에 강제할 클래스 — 잠정 정답(.tent)·아직 모름(.pending). null 이면 정렬 결과(오자) 그대로 */
   compCls: string | null
+  /** 조합 중 음절 (없으면 null) — 끝 글자를 덜 친 채 멈췄는지 */
+  comp: string | null
 }
-const EMPTY_VIEW: LiveView = { res: EMPTY, compAt: -1, compCls: null }
+const EMPTY_VIEW: LiveView = { res: EMPTY, compAt: -1, compCls: null, comp: null }
 
 /** 입력창 끝 글자가 IME 조합 대상(한글)인가 — 끝이 공백·부호면 조합 중 플래그가 남아 있어도 조합 음절이 아니다 */
 const HANGUL_END_RE = /[가-힣ㄱ-ㅎㅏ-ㅣ]$/u
@@ -180,7 +182,7 @@ const BARE_JAMO_RE = /^[ㄱ-ㅎㅏ-ㅣ]$/u
 /** 조합 중인 끝 음절이 원문 끝 글자와 같아진 뒤 완주까지 기다리는 시간 — 속기 주입 한 음절은 수 ms 안에 끝난다 */
 const SETTLE_MS = 300
 
-/** 끝 부호만 남기고 이만큼 멈추면 '부호까지 치면 끝난다' 고 알린다 */
+/** 끝 부호만 남기고(또는 끝 글자를 덜 친 채) 이만큼 멈추면 '마저 치면 끝난다' 고 알린다 */
 const END_IDLE_MS = 1000
 const END_PUNCT_RE = /^[^\p{L}\p{N}]$/u
 const PUNCT_NAME: Record<string, string> = { '.': '마침표', '?': '물음표', '!': '느낌표', ',': '쉼표' }
@@ -271,6 +273,10 @@ function Run({
   const pendingRef = useRef(false)
   const startedRef = useRef<number | null>(null)
   const endedRef = useRef(false)
+  /** 실제 마지막 입력 시각 (종료 시 다시 채점하는 것은 빼고) */
+  const lastInputRef = useRef(0)
+  /** 자동 완주 직후 Esc 를 무시할 때까지 — 그만하려고 누르던 Esc 가 결과를 건너뛰고 가이드로 나가지 않게 */
+  const escGuardRef = useRef(0)
 
   // ---- 입력 → 채점 (rAF 로 합침) ----
   /**
@@ -292,10 +298,11 @@ function Run({
     }
     setNow(t) // 내 자수가 시계 틱(0.1초)을 기다리지 않게
     setLastInputAt(t)
+    if (!final) lastInputRef.current = t
     const r = aligner.update(typed)
     setRes(r)
     if (!composing) {
-      setView({ res: r, compAt: -1, compCls: null })
+      setView({ res: r, compAt: -1, compCls: null, comp: null })
       return { r, comp: null, v: r }
     }
     // 화면은 조합 중 음절까지 — 고쳐 치는 즉시 색이 바뀌고 커서가 나아간다.
@@ -310,7 +317,7 @@ function Run({
     const compAt = dup ? -1 : v.lastJ
     // 맞을 수 있으면 잠정 정답, 홑자모인데 안 맞으면 아직 모름(흐릿), 완성형인데 안 맞으면 정렬대로 오자
     const compCls = compAt < 0 ? null : fits(compAt) ? s.tent : bare ? s.pending : null
-    setView({ res: v, compAt, compCls })
+    setView({ res: v, compAt, compCls, comp })
     return { r, comp, v }
   }
 
@@ -344,7 +351,8 @@ function Run({
       const at = performance.now()
       settleRef.current = window.setTimeout(() => {
         settleRef.current = null
-        if (!endedRef.current && inputRef.current?.value() === raw) finish(true, at)
+        // 그새 조합이 풀렸어도(포커스 이동·한영 전환) 끝 음절은 아직 점수 밖 — 반드시 다시 채점하고 끝낸다
+        if (!endedRef.current && inputRef.current?.value() === raw) finish(true, at, true)
       }, SETTLE_MS)
     }
   }
@@ -356,13 +364,18 @@ function Run({
     }
   }
 
-  /** @param at 끝낸 시각 — 조합 중 끝 음절 완주는 그 음절이 들어온 때 */
-  function finish(auto: boolean, at = performance.now()) {
+  /**
+   * @param at 끝낸 시각 — 조합 중 끝 음절 완주는 그 음절이 들어온 때
+   * @param rescore 아직 점수에 안 들어간 마지막 입력(조합 중 음절)까지 채점 — 그만하기·Esc, 조합 중 끝 음절 완주
+   */
+  function finish(auto: boolean, at = performance.now(), rescore = !auto) {
     if (endedRef.current) return
     cancelSettle()
-    // 그만하기·Esc, 조합 중 끝 음절 완주 — 아직 점수에 안 들어간 마지막 입력까지 채점
-    if (!auto || inputRef.current?.isComposing()) score(true)
+    const out = rescore ? score(true) : null
+    // 끝까지 다 치고 (안내를 읽다가) 그만하기를 누른 경우 — 걸린 시간은 마지막 입력까지만 (자수가 깎이지 않게)
+    if (!auto && out && m > 0 && out.r.end >= m && lastInputRef.current > 0) at = Math.min(at, lastInputRef.current)
     endedRef.current = true
+    escGuardRef.current = auto ? performance.now() + RESULT_GUARD_MS : 0
     setJumpAsk(null)
     setEnded({ at, auto })
   }
@@ -395,8 +408,9 @@ function Run({
         inputRef.current?.focus()
         return
       }
-      if (endedRef.current) go({ name: 'home' })
-      else if (startedRef.current !== null) finish(false)
+      if (endedRef.current) {
+        if (performance.now() >= escGuardRef.current) go({ name: 'home' })
+      } else if (startedRef.current !== null) finish(false)
       else go({ name: 'home' })
     }
     window.addEventListener('keydown', onKey)
@@ -438,29 +452,39 @@ function Run({
     ? `${config.stage}단계 ${stage.title} · ${pickLabel(config.pick)}`
     : stage.sentencesOnly
       ? `${config.stage}단계 ${stage.title}`
-      : `${config.stage}단계 ${stage.title} · ${partLabel(config.stage, config.part)}${config.cumulative && config.stage > 1 && config.stage !== FIRST_APPLIED ? ' · 누적' : ''}`
+      : `${config.stage}단계 ${stage.title} · ${partLabel(config.stage, config.part)}${config.cumulative && prevStagesFor(config.stage).length > 0 ? ' · 누적' : ''}`
   const running = startedAt !== null && ended === null
   // 끝까지 왔는데 자동 완주가 안 되는 까닭 — 끝에 더 쳤거나, 끝 글자가 틀렸다 (조합 중이라 아직 모르는 글자는 빼고)
   const vr = view.res
   // 부호까지 채점하는 범위에서 끝 부호만 남기고 멈췄을 때도 (잠깐 멈춘 뒤에만 — 치는 흐름 중엔 안 띄운다)
   const lastCh = sess.norm[m - 1] ?? ''
+  const idle = now - lastInputAt >= END_IDLE_MS
   const endBlock = !running
     ? null
-    : m > 1 && vr.end === m - 1 && END_PUNCT_RE.test(lastCh) && now - lastInputAt >= END_IDLE_MS
+    : m > 1 && vr.end === m - 1 && END_PUNCT_RE.test(lastCh) && idle
       ? 'punct'
       : m === 0 || vr.end < m
         ? null
         : vr.tailExtra
           ? 'extra'
-          : vr.status[m - 1] !== ST_OK && !(view.compAt === m - 1 && view.compCls !== null)
-            ? 'last'
-            : null
+          : view.compAt === m - 1 && view.compCls !== null
+            ? // 끝 글자가 조합 중 — 다 쳤으면 곧 완주(SETTLE_MS). 덜 친 채('길' 자리에 '기') 또는 안 맞는 홑자모로 멈췄으면 알린다
+              view.comp === lastCh || !idle
+              ? null
+              : view.compCls === s.tent
+                ? 'partial'
+                : 'last'
+            : vr.status[m - 1] !== ST_OK
+              ? 'last'
+              : null
   const endHow =
     endBlock === 'punct'
       ? `마지막 ${PUNCT_NAME[lastCh] ?? '부호'}를 치면`
       : endBlock === 'extra'
         ? '끝에 더 친 글자를 지우면'
-        : '마지막 글자를 맞게 고치면'
+        : endBlock === 'partial'
+          ? `마지막 글자(${lastCh})를 마저 치면`
+          : '마지막 글자를 맞게 고치면'
 
   // 진행바 묶음 지도 — 시작 주제 고르기
   const grouped = sess.segs.length >= 2
@@ -576,7 +600,7 @@ function Run({
             {curItem?.h && ended === null && (sess.opts.punct || !PUNCT_HINT_RE.test(curItem.h)) && (
               <>
                 {'\u00a0\u00a0·\u00a0\u00a0'}
-                {stage.sentencesOnly ? '구간' : '약어'} <b>{curItem.k ?? curItem.t}</b> — {curItem.h}
+                {stage.sentencesOnly ? '단문' : '약어'} <b>{curItem.k ?? curItem.t}</b> — {curItem.h}
               </>
             )}
           </span>
@@ -585,7 +609,7 @@ function Run({
 
       {res.capped && ended === null && (
         <div className={s.capBanner} role="alert">
-          입력이 원문보다 너무 많아 더 친 글자는 채점하지 못합니다 — 그만하기(Esc)를 눌러 결과를 보세요
+          입력이 너무 많아 더 친 글자는 채점하지 못합니다 — 그만하기(Esc)를 눌러 결과를 보세요
         </div>
       )}
 
@@ -628,6 +652,7 @@ function Run({
           auto={ended.auto}
           showPace={config.reveal === 'flow'}
           punct={sess.opts.punct === true}
+          capped={res.capped}
           shuffle={config.shuffle || isAlwaysShuffled(stage)}
           onRestart={onRestart}
           onExit={() => go({ name: 'home' })}
@@ -638,8 +663,8 @@ function Run({
 }
 
 /**
- * 묶음 진행바 — 구간마다 주제(11단계: 교재 단계, 12단계~: 약어). 누르거나 끌면 그 주제부터 시작.
- * 누르는 동안 입력창 포커스를 뺏지 않는다 (치던 손을 떼지 않고 고를 수 있게). 키보드: ←/→ · Home/End.
+ * 묶음 진행바 (11단계) — 구간마다 주제(교재 단계). 누르거나 끌면 그 주제부터 시작.
+ * 누르는 동안 입력창 포커스를 뺏지 않는다 (치던 손을 떼지 않고 고를 수 있게). 키보드: ←/→(↓/↑) · Home/End.
  */
 function GroupBar(p: {
   segs: BarSeg[]
@@ -731,8 +756,8 @@ function GroupBar(p: {
           return
         }
         let i = selIdx
-        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') i = Math.min(p.segs.length - 1, selIdx + 1)
-        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') i = Math.max(0, selIdx - 1)
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') i = Math.min(p.segs.length - 1, selIdx + 1)
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') i = Math.max(0, selIdx - 1)
         else if (e.key === 'Home') i = 0
         else if (e.key === 'End') i = p.segs.length - 1
         else return
@@ -827,6 +852,8 @@ function ResultPanel(props: {
   /** 흐르기 모드였을 때만 '페이스 기준' 줄 — 전부 보기에선 불러준 분량이란 게 없다 */
   showPace: boolean
   punct: boolean
+  /** 입력 상한에 걸려 뒷부분을 채점하지 못했다 */
+  capped: boolean
   /** 섞기를 켰나 — 다시 하기 버튼 문구 */
   shuffle: boolean
   onRestart(): void
@@ -888,6 +915,7 @@ function ResultPanel(props: {
           <dt>걸린 시간</dt>
           <dd className="num">{fmtTime(elapsed)}</dd>
         </dl>
+        {props.capped && <p className={s.capNote}>입력이 너무 많아 상한을 넘은 뒷부분은 채점하지 못했습니다 — 그 앞까지만 반영한 결과입니다.</p>}
         <p className={s.note}>
           정확도 = (글자수 − 오자 − 탈자 − 첨가) ÷ 글자수 · 띄어쓰기 제외{props.punct ? ' · 부호 포함' : ' · 문장부호 제외'} ·
           자수 = 분당 음절

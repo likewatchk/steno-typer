@@ -71,7 +71,7 @@ export interface AlignResult {
   tailExtra: boolean
   /** 마지막 입력 음절이 맞붙은 원문 인덱스(OK/오자 자리). 첨가로 처리됐거나 입력이 없으면 -1 — 조합 중 글자 잠정 표시용 */
   lastJ: number
-  /** 입력이 상한(maxTypedFor)을 넘어 뒷부분을 채점하지 못하고 있다 — 화면에 알린다 */
+  /** 입력이 상한(maxTypedFor)을 넘었거나 메모리가 모자라 뒷부분을 채점하지 못하고 있다 — 화면에 알린다 */
   capped: boolean
 }
 
@@ -90,6 +90,15 @@ export const ROW_BUDGET_BYTES = 256 * 1024 * 1024
 export function maxTypedFor(targetLen: number): number {
   const byBudget = Math.floor(ROW_BUDGET_BYTES / ((targetLen + 1) * 2))
   return Math.min(HARD_CAP, Math.max(targetLen + 256, byBudget))
+}
+
+/** DP 행 하나 — 메모리가 모자라면 던지지 않고 null */
+function allocRow(len: number): Uint16Array | null {
+  try {
+    return new Uint16Array(len)
+  } catch {
+    return null
+  }
 }
 
 /** 비용은 최대 입력 길이(≤ HARD_CAP) 이내라 Uint16 으로 충분 — 메모리 = 입력×원문×2B */
@@ -114,7 +123,7 @@ export class LiveAligner {
   update(typedIn: string[]): AlignResult {
     const cap = maxTypedFor(this.m)
     this.capped = typedIn.length > cap
-    const typed = this.capped ? typedIn.slice(0, cap) : typedIn
+    let typed = this.capped ? typedIn.slice(0, cap) : typedIn
     // 공통 앞부분까지 행 재사용
     let k = 0
     const prev = this.typed
@@ -124,7 +133,13 @@ export class LiveAligner {
     const m = this.m
     for (let i = k; i < typed.length; i++) {
       const up = this.rows[i]
-      const row = new Uint16Array(m + 1)
+      const row = allocRow(m + 1)
+      // 예산 안인데도 기기 메모리가 모자라면 — 만든 데까지만 채점하고 상한처럼 알린다 (조용히 멈추지 않게)
+      if (!row) {
+        typed = typed.slice(0, i)
+        this.capped = true
+        break
+      }
       row[0] = i + 1
       const a = typed[i]
       for (let j = 1; j <= m; j++) {
@@ -152,7 +167,8 @@ export class LiveAligner {
     const m = this.m
     const n = this.typed.length
     const up = this.rows[n]
-    const row = new Uint16Array(m + 1)
+    const row = allocRow(m + 1)
+    if (!row) return this.result()
     row[0] = n + 1
     for (let j = 1; j <= m; j++) {
       const diag = up[j - 1] + (fits(j - 1) ? 0 : 1)
