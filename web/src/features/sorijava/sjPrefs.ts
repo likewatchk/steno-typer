@@ -49,7 +49,8 @@ const PARTS: CoursePart[] = ['words', 'abbr', 'sentences', 'mix']
 /** 저장값이 손상돼 있어도 안전한 설정으로 — 모든 필드를 화이트리스트/범위로 정리 */
 export function sanitizeSj(raw: unknown): SjConfig {
   const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const num = (x: unknown) => (typeof x === 'string' ? Number(x) : typeof x === 'number' ? x : NaN)
+  // 빈 문자열은 숫자가 아니다 (Number('') 는 0 이라 자수가 최솟값으로 가 버린다)
+  const num = (x: unknown) => (typeof x === 'string' ? (x.trim() === '' ? NaN : Number(x)) : typeof x === 'number' ? x : NaN)
   const bool = (x: unknown, dflt: boolean) => (typeof x === 'boolean' ? x : x === 'true' ? true : x === 'false' ? false : dflt)
   const stage = num(v.stage)
   const minutes = num(v.minutes)

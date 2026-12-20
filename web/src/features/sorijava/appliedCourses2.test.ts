@@ -6,7 +6,7 @@ import { BASIC_STAGES, buildSessionItems, effectivePart, prevStagesFor, scoreOpt
 /** 섞기 시험이 운에 달리지 않게 — 정해진 난수 */
 const seeded = () => {
   let x = 42
-  return () => ((x = (x * 1103515245 + 12345) % 2 ** 31) / 2 ** 31)
+  return () => ((x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31)
 }
 
 const jong = (ch: string | undefined) => (ch ? (decomposeSyllable(ch)?.[2] ?? null) : null)

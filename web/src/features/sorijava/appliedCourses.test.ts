@@ -143,7 +143,7 @@ describe('응용약어 12~18단계 데이터', () => {
 describe('응용약어 본문', () => {
   const seeded = () => {
     let x = 11
-    return () => ((x = (x * 1103515245 + 12345) % 2 ** 31) / 2 ** 31)
+    return () => ((x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31)
   }
   const runs = (items: { g?: number }[]) => items.map((i) => i.g!).filter((g, k, a) => k === 0 || a[k - 1] !== g)
 

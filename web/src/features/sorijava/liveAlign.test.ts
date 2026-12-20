@@ -208,6 +208,9 @@ describe('입력 상한', () => {
     expect(over.typed).toBe(cap)
     // 잠정 음절(조합 중)도 상한 밖이면 확정분 그대로
     expect(a.peek(() => true).typed).toBe(cap)
+    // 딱 상한까지 친 뒤 조합 중인 음절 — 넘친 것은 그 음절뿐이어도 못 넣었다고 알린다
+    expect(a.update(Array(cap).fill('흐')).capped).toBe(false)
+    expect(a.peek(() => true).capped).toBe(true)
     // 지워서 상한 안으로 돌아오면 해제
     expect(a.update(Array(10).fill('흐')).capped).toBe(false)
   })
@@ -235,6 +238,48 @@ describe('입력 상한', () => {
     const r = a.update([...'가나다라마바사'])
     expect(r.capped).toBe(false)
     expect(r.ok).toBe(7)
+  })
+
+  it('결과 배열을 만들 메모리조차 없으면 — 던지지 않고 앞서 낸 결과를 capped 로 돌려준다 (그만하기가 먹게)', () => {
+    const a = new LiveAligner(target)
+    const good = a.update([...'가나다'])
+    expect(good.ok).toBe(3)
+    const Real = Uint8Array
+    vi.stubGlobal('Uint8Array', function () {
+      throw new RangeError('Array buffer allocation failed')
+    })
+    try {
+      const r = a.update([...'가나다라마'])
+      expect(r.capped).toBe(true)
+      expect(r.ok).toBe(3)
+      expect(r.status).toBe(good.status)
+      // 조합 중 음절을 붙여 봐도, 같은 입력으로 다시 채점해도(그만하기) 던지지 않는다
+      expect(a.peek(() => true).capped).toBe(true)
+      expect(a.update([...'가나다라마']).capped).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(Uint8Array).toBe(Real)
+    // 메모리가 돌아오면 이어서 채점
+    const r = a.update([...'가나다라마'])
+    expect(r.capped).toBe(false)
+    expect(r.ok).toBe(5)
+  })
+
+  it('조합 중 음절의 행을 못 만들면 확정분 그대로 capped', () => {
+    const a = new LiveAligner(target)
+    a.update([...'가나다'])
+    vi.stubGlobal('Uint16Array', function () {
+      throw new RangeError('Array buffer allocation failed')
+    })
+    try {
+      const r = a.peek(() => true)
+      expect(r.capped).toBe(true)
+      expect(r.typed).toBe(3)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(a.peek(() => true).capped).toBe(false)
   })
 
   it('상한은 메모리 예산 안에서 최대 — Uint16 비용도 넘치지 않는다', () => {

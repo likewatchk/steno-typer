@@ -17,6 +17,8 @@ describe('sjPrefs', () => {
       shuffle: true,
     })
     expect(sanitizeSj(null)).toEqual(DEFAULT_SJ)
+    // 빈 문자열은 숫자 0 이 아니다 — 자수가 최솟값(10)이 아니라 기본값으로
+    expect(sanitizeSj({ tasu: '', stage: ' ', from: '' })).toEqual(DEFAULT_SJ)
     // 33단계(속도향상)까지, 약어 고르기 값은 화이트리스트
     expect(sanitizeSj({ stage: 11 }).stage).toBe(11)
     expect(sanitizeSj({ stage: 99 }).stage).toBe(33)

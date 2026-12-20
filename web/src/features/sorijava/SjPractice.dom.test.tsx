@@ -290,6 +290,57 @@ describe('소리자바 따라치기', () => {
     expect(text()).toContain('걸린 시간0:00')
   })
 
+  it('안내를 읽다가 그만하기 — 누르는 순간 포커스가 빠져 조합 끝 이벤트만 와도 걸린 시간은 마지막 입력까지', async () => {
+    await open({ ...CFG, part: 'words' })
+    const full = buildSessionItems({ ...CFG, part: 'words', targetSyllables: 30 }).map((i) => i.t).join(' ')
+    const last = full.at(-1)!
+    const code = last.charCodeAt(0) - 0xac00
+    const partial = code % 28 ? String.fromCharCode(last.charCodeAt(0) - (code % 28)) : 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[Math.floor(code / 588)]
+    await typeAll(full.slice(0, -1))
+    await composeTo(full.slice(0, -1) + partial)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1200))
+    })
+    expect(text()).toContain('끝까지 쳤습니다')
+    // 그만하기 버튼을 누르면 입력창 포커스가 빠지며 조합이 끝난다 — 글은 그대로
+    await commit()
+    expect(text()).toContain('끝까지 쳤습니다') // 안내가 꺼졌다 다시 뜨지 않는다
+    const btn = [...container.querySelectorAll('button')].find((b) => b.textContent === '그만하기')!
+    act(() => btn.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(text()).toContain('연습 결과')
+    expect(text()).toContain('걸린 시간0:00')
+  })
+
+  it('끝 부호만 남았다는 안내를 보고 그만하기 — 걸린 시간은 마지막 입력까지만', async () => {
+    await open({ ...CFG, stage: 12, part: 'sentences' })
+    const full = container.querySelector('[data-testid="sj-target"]')!.textContent!
+    await typeAll(full.slice(0, 5))
+    await typeAll(full.slice(0, -1))
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1150))
+    })
+    expect(text()).toContain('이대로 끝내려면 그만하기')
+    const btn = [...container.querySelectorAll('button')].find((b) => b.textContent === '그만하기')!
+    act(() => btn.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(text()).toContain('연습 결과')
+    expect(text()).toContain('걸린 시간0:00')
+  })
+
+  it('조합 이벤트 없이 끝 글자가 홑자모로 들어오면 — 치는 중일 수 있으니 멈춘 뒤에만 안내한다', async () => {
+    await open({ ...CFG, part: 'words' })
+    const full = buildSessionItems({ ...CFG, part: 'words', targetSyllables: 30 }).map((i) => i.t).join(' ')
+    const first = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[Math.floor((full.at(-1)!.charCodeAt(0) - 0xac00) / 588)]
+    await typeAll(full.slice(0, -1))
+    await typeAll(full.slice(0, -1) + first)
+    expect(text()).not.toContain('끝까지 쳤습니다')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1150))
+    })
+    expect(text()).toContain('끝까지 쳤습니다')
+    await typeAll(full)
+    expect(text()).toContain('완주')
+  })
+
   it('조합 끝 이벤트가 안 와도(조합 상태가 남음) 마침표까지 다 쳤으면 완주', async () => {
     await open()
     const full = buildSessionItems({ ...CFG, targetSyllables: 30 }).map((i) => i.t).join(' ')
@@ -371,6 +422,31 @@ describe('소리자바 따라치기', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
     expect(text()).toContain('연습 결과')
+  })
+
+  it('그만하기 Esc 를 누른 채 있거나 바로 한 번 더 눌러도 결과를 건너뛰지 않는다 — 잠깐 뒤 Esc 는 가이드로', async () => {
+    await open()
+    await typeAll('그자가')
+    const esc = (repeat = false) => act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat, bubbles: true })))
+    esc()
+    expect(text()).toContain('연습 결과')
+    esc(true) // 누른 채 — 되풀이
+    esc() // 바로 한 번 더
+    expect(useApp.getState().screen.name).toBe('sjPractice')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 750))
+    })
+    esc(true)
+    expect(useApp.getState().screen.name).toBe('sjPractice')
+    esc()
+    expect(useApp.getState().screen.name).toBe('home')
+  })
+
+  it('치는 중에 누른 채 되풀이되는 Esc 는 그만하기가 아니다', async () => {
+    await open()
+    await typeAll('그자가')
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true, bubbles: true })))
+    expect(text()).not.toContain('연습 결과')
   })
 
   it('조합 중인 음절도 화면에 바로 반영 — 오타를 고쳐 치면 확정 전에 빨강이 사라진다 (점수는 확정분만)', async () => {
@@ -756,6 +832,74 @@ describe('소리자바 가이드', () => {
     click([...container.querySelectorAll('[aria-label="분량"] button')].find((b) => b.textContent === '3분')!)
     expect(text()).toContain('10자로 3분 ≈ 30음절')
     expect(text()).not.toContain('최소 30음절')
+  })
+
+  it('자수를 숫자 칸에 치고 확정(Enter·포커스 이동) 없이 다른 설정·시작을 눌러도 친 값으로', async () => {
+    saveSj({ ...DEFAULT_SJ, stage: 1, tasu: 100, minutes: 1 })
+    await act(async () => {
+      root.render(<App />)
+    })
+    const num = () => container.querySelector('[aria-label="목표 자수 직접 입력"]') as HTMLInputElement
+    const typeNum = (v: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(num(), v)
+        num().dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    const minutes = (label: string) => [...container.querySelectorAll('[aria-label="분량"] button')].find((b) => b.textContent === label)!
+    typeNum('250')
+    click(minutes('2분'))
+    expect(text()).toContain('250자로 2분 ≈ 500음절')
+    expect(loadSj().tasu).toBe(250)
+    // 범위를 벗어난 값은 맞춰서, 비워 둔 칸은 원래 값으로
+    typeNum('999')
+    click(minutes('1분'))
+    expect(num().value).toBe('400')
+    typeNum('')
+    click(minutes('2분'))
+    expect(num().value).toBe('400')
+    typeNum('333')
+    click([...container.querySelectorAll('button')].find((b) => b.textContent === '1단계 연습 시작')!)
+    const sc = useApp.getState().screen
+    expect(sc.name).toBe('sjPractice')
+    if (sc.name === 'sjPractice') expect(sc.config.tasu).toBe(333)
+    expect(loadSj().tasu).toBe(333)
+  })
+
+  it('11단계 분량 안내에는 최소 30음절 말이 없다 (주제마다 한 문장씩은 들어가 실제 분량이 따로) · 실제 본문과 거의 같다', async () => {
+    const cfg: SjConfig = { ...DEFAULT_SJ, stage: 11, tasu: 10, minutes: 1 }
+    saveSj(cfg)
+    await act(async () => {
+      root.render(<App />)
+    })
+    const shown = Number(text().match(/10자로 1분 ≈ (\d+)음절/)![1])
+    expect(text()).not.toContain('최소 30음절')
+    click([...container.querySelectorAll('[aria-label="분량"] button')].find((b) => b.textContent === '5분')!)
+    click([...container.querySelectorAll('button')].find((b) => b.textContent === '400')!)
+    const big = Number(text().match(/400자로 5분 ≈ (\d+)음절/)![1])
+    expect(big).toBeGreaterThanOrEqual(2000)
+    expect(big).toBeLessThan(2060)
+    expect(shown).toBeGreaterThanOrEqual(30)
+    expect(shown).toBeLessThan(140)
+  })
+
+  it('앞 단계가 없는 단계는 누적을 켤 수 없다 — 켜 둔 설정이어도 꺼진 것으로 보인다', async () => {
+    const box = () => [...container.querySelectorAll('label')].find((l) => l.textContent?.startsWith('누적'))!.querySelector('input')!
+    for (const stage of [1, 11, 12, 33]) {
+      saveSj({ ...DEFAULT_SJ, stage, cumulative: true })
+      await act(async () => {
+        root.render(<App />)
+      })
+      expect(box().disabled, `${stage}단계`).toBe(true)
+      expect(box().checked, `${stage}단계`).toBe(false)
+      act(() => root.unmount())
+      root = createRoot(container)
+    }
+    saveSj({ ...DEFAULT_SJ, stage: 2, cumulative: true })
+    await act(async () => {
+      root.render(<App />)
+    })
+    expect(box().disabled).toBe(false)
+    expect(box().checked).toBe(true)
   })
 
   it('연습하고 돌아오면 고르던 단계 자리로 — 스크롤을 다시 내리지 않게', async () => {

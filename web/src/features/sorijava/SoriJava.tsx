@@ -106,29 +106,31 @@ export default function SoriJava() {
     returnScrollY = 0
   }, [])
 
+  /** 숫자 칸에 친 자수 — 비었거나 숫자가 아니면 null */
+  function typedTasu(): number | null {
+    if (tasuText.trim() === '') return null
+    const n = Number(tasuText)
+    return Number.isFinite(n) ? clampTasu(n) : null
+  }
+
   function patch(p: Partial<SjConfig>) {
-    const next = { ...cfg, ...p }
+    // 숫자 칸에 치고 확정(Enter·포커스 이동) 없이 다른 것을 눌러도 친 값을 쓴다 — 터치 기기는 버튼을 눌러도 입력 칸 포커스가 안 빠진다
+    const typed = p.tasu === undefined ? typedTasu() : null
+    const next = { ...cfg, ...(typed !== null ? { tasu: typed } : {}), ...p }
     // 시작 주제(11단계 진행바로 고른 묶음)는 그 단계·고르기에서만 뜻이 있다
     if ((p.stage !== undefined && p.stage !== cfg.stage) || (p.pick !== undefined && p.pick !== cfg.pick)) next.from = 0
     // 펼쳐 둔 약어 타법도 그 단계 것
     if (p.stage !== undefined && p.stage !== cfg.stage) setKeySecId(null)
     setCfg(next)
     saveSj(next)
-    if (p.tasu !== undefined) setTasuText(String(p.tasu))
+    setTasuText(String(next.tasu))
   }
 
   /** 숫자 칸 확정 — 비워 두면 원래 값으로 되돌린다 */
   function commitTasu() {
-    if (tasuText.trim() === '') {
-      setTasuText(String(cfg.tasu))
-      return
-    }
-    const n = Number(tasuText)
-    if (!Number.isFinite(n)) {
-      setTasuText(String(cfg.tasu))
-      return
-    }
-    patch({ tasu: clampTasu(n) })
+    const n = typedTasu()
+    if (n === null) setTasuText(String(cfg.tasu))
+    else patch({ tasu: n })
   }
 
   const review = isReviewStage(stage)
@@ -173,7 +175,8 @@ export default function SoriJava() {
         ? buildSessionItems({ ...cfg, part, shuffle: false, targetSyllables: target, rand: fixedRand }).reduce((n, it) => n + syllableCount(it.t, scoreOpts), 0)
         : target
   const estMin = volume / cfg.tasu
-  const floored = cfg.minutes !== 'all' && cfg.tasu * cfg.minutes < MIN_SYLLABLES
+  // 11단계는 묶음마다 한 문장씩은 들어가 실제 분량(volume)이 따로 정해진다 — 최소 안내를 붙이면 숫자와 안 맞는다
+  const floored = !grouped && cfg.minutes !== 'all' && cfg.tasu * cfg.minutes < MIN_SYLLABLES
   // 11단계 진행바로 고른 시작 주제 — 처음 묶음이 아니면 알려 주고 되돌릴 수 있게
   const groups = grouped ? stageGroups(stage, cfg.pick) : []
   const fromGroup = cfg.from > 0 && groups.length >= 2 && cfg.from !== groups[0].g ? groups.find((gr) => gr.g === cfg.from) : undefined
@@ -209,9 +212,12 @@ export default function SoriJava() {
   )
 
   function start() {
-    saveSj(cfg)
+    // 숫자 칸에 치고 바로 시작을 눌러도 친 자수로 (patch 와 같은 이유)
+    const typed = typedTasu()
+    const c = typed === null ? cfg : { ...cfg, tasu: typed }
+    saveSj(c)
     returnScrollY = window.scrollY
-    go({ name: 'sjPractice', config: { ...cfg } })
+    go({ name: 'sjPractice', config: { ...c } })
   }
 
   return (

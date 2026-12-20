@@ -228,6 +228,11 @@
   outline-offset: -2px;
 }
 
+/* 고른 칸은 바탕이 강조색 — 같은 색 테두리는 안 보이니 글자색으로 */
+.seg button.segOn:focus-visible {
+  outline-color: var(--accent-text);
+}
+
 .stepOn,
 .stepOn:hover {
   background: var(--accent-dim);
@@ -501,8 +506,21 @@
     height: 32px;
     font-size: 15px;
   }
+  .kbdMain .thumbs .key {
+    height: 38px;
+  }
   .kbdMain .hands {
     gap: 14px;
+  }
+}
+
+/* 두 칸으로 바뀐 직후 — 스크롤바가 자리를 차지하는 브라우저에서도 두 손이 한 줄에 들게 조금 더 */
+@media (min-width: 861px) and (max-width: 900px) {
+  .kbdMain .key {
+    width: 28px;
+  }
+  .kbdMain .hands {
+    gap: 10px;
   }
 }
 
@@ -531,6 +549,8 @@
     position: fixed;
     left: 16px;
     right: 16px;
+    /* 버튼은 left·right 만으로는 안 늘어나고 글자 폭으로 줄어드는 브라우저가 있다 */
+    width: calc(100% - 32px);
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     z-index: 20;
     box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
@@ -558,6 +578,9 @@
   .hands {
     gap: 14px;
   }
+  .thumbs .key {
+    height: 38px;
+  }
   .kbdMini .key {
     width: 22px;
     height: 22px;
@@ -571,6 +594,28 @@
   }
   .laterRow {
     grid-template-columns: 1fr;
+  }
+}
+
+/* 좁은 폰 — 엄지 줄 이름이 두 줄로 꺾이고 글쇠가 눌리지 않게 이름을 뺀다 (맨 아랫줄이 엄지인 건 그림으로 안다) */
+@media (max-width: 420px) {
+  .thumbs .handLabel {
+    display: none;
+  }
+}
+
+/* 아주 좁은 폰(320px) — 펼친 작은 자판이 목록 칸 밖으로 잘리지 않게 */
+@media (max-width: 345px) {
+  .kbdMini .key {
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+  }
+  .kbdMini .thumbs .key {
+    height: 22px;
+  }
+  .kbdMini .hands {
+    gap: 6px;
   }
 }
 

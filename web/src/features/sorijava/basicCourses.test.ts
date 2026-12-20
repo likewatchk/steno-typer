@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { decomposeSyllable } from '../../lib/hangul.ts'
-import { BASIC_STAGES, NEW_CHO, NEW_JONG, NEW_JUNG, buildSessionItems, syllableCount } from './basicCourses.ts'
+import { BASIC_STAGES, NEW_CHO, NEW_JONG, NEW_JUNG, buildSessionItems, stageItems, syllableCount } from './basicCourses.ts'
 
 function allowedUpTo(table: Record<number, string>, stage: number): Set<string> {
   const set = new Set<string>()
@@ -61,7 +61,7 @@ describe('기본자리 코스 데이터', () => {
 describe('buildSessionItems', () => {
   const seeded = () => {
     let x = 42
-    return () => ((x = (x * 1103515245 + 12345) % 2 ** 31) / 2 ** 31)
+    return () => ((x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31)
   }
 
   it('목표 분량을 채운다 (모자라면 다시 섞어 이어 붙임)', () => {
@@ -140,6 +140,29 @@ describe('buildSessionItems', () => {
       }
       // 1분 분량만 쳐도 약어가 골고루 — 앞에서부터 약어 수만큼은 거의 다 다른 약어
       expect(new Set(items.slice(0, where.size).map((it) => it.t)).size, `${no}단계 앞부분`).toBeGreaterThanOrEqual(where.size - 2)
+    }
+  })
+
+  it('섞기를 꺼도 누적 복습은 사이사이 낀다 — 짧은 분량에도 복습이 나오고, 현재 단계는 교재 순서 그대로', () => {
+    for (const [no, part] of [[5, 'words'], [3, 'sentences'], [10, 'mix']] as const) {
+      const book = stageItems(BASIC_STAGES[no - 1], part).map((i) => i.t)
+      const before = new Set(BASIC_STAGES.slice(0, no - 1).flatMap((st) => stageItems(st, part).map((i) => i.t)))
+      // 이 단계에만 있는 글 (앞 단계와 겹치는 글은 어느 쪽인지 알 수 없어 뺀다)
+      const mineOnly = (ts: string[]) => ts.filter((t) => !before.has(t))
+      const own = new Set(book)
+      for (const target of [60, 'all'] as const) {
+        const items = buildSessionItems({ stage: no, part, cumulative: true, shuffle: false, targetSyllables: target, rand: seeded() })
+        const label = `${no}단계 ${part} ${target}`
+        const review = items.filter((it) => !own.has(it.t)).length
+        expect(review, `${label}: 복습`).toBeGreaterThan(0)
+        const mine = mineOnly(items.map((it) => it.t))
+        expect(mine.length, label).toBeGreaterThan(0)
+        expect(mine, `${label}: 교재 순서`).toEqual(mineOnly(book).slice(0, mine.length))
+        // 복습이 뒤에 몰리지 않는다 — 앞 절반에도, 뒤 절반에도
+        const half = Math.floor(items.length / 2)
+        expect(items.slice(0, half).some((it) => !own.has(it.t)), `${label}: 앞 절반`).toBe(true)
+        expect(items.slice(half).some((it) => own.has(it.t)), `${label}: 뒤 절반`).toBe(true)
+      }
     }
   })
 

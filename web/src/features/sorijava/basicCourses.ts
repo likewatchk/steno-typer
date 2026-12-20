@@ -685,7 +685,7 @@ function declump(seq: SjItem[], before: string | undefined): SjItem[] {
 /**
  * 연습 본문 항목 열 만들기.
  * 누적이 켜지면 매 바퀴마다 현재 단계 항목 전부 + 앞 단계에서 같은 수만큼 새로 표본 —
- * 섞기면 둘을 고르게 끼워 넣어 어디서 끊어도 현재 단계가 절반쯤이고, 긴 세션에서는 앞 단계 항목이 고루 나온다.
+ * 둘을 고르게 끼워 넣어 어디서 끊어도 현재 단계가 절반쯤이고, 긴 세션에서는 앞 단계 항목이 고루 나온다.
  * 섞을 때는 같은 글이 바로 이어 나오지 않게 한다 (바퀴가 바뀌는 자리도).
  * 11단계는 교재 단계 묶음 순서 (진행바 구간), 12단계~는 단계 전체를 늘 섞는다.
  */
@@ -703,7 +703,8 @@ export function buildSessionItems(o: BuildOptions): SjItem[] {
   /** 한 바퀴 — 현재 단계 전부 + 누적이면 앞 단계에서 같은 수만큼 (매 바퀴 새로 뽑고 새로 섞는다) */
   const lap = (before: string | undefined): SjItem[] => {
     const review = prev.length > 0 ? shuffle(prev, rand).slice(0, own.length) : []
-    if (!doShuffle) return [...own, ...review]
+    // 섞기를 꺼도 복습은 사이사이 끼워 넣는다 (현재 단계는 교재 순서 그대로) — 뒤에 몰아 붙이면 짧은 분량에서는 복습이 아예 안 나온다
+    if (!doShuffle) return review.length > 0 ? interleave(own, review, rand) : own.slice()
     const mine = spreadShuffle(own, rand)
     return declump(review.length > 0 ? interleave(mine, spreadShuffle(review, rand), rand) : mine, before)
   }
@@ -804,7 +805,8 @@ function buildGrouped(all: StageGroup[], o: BuildOptions, opts: ScoreOpts, rand:
     while (orders[i].length < q && pools[i].length > 0) orders[i].push(...roundRobin(pools[i], pools[i].length, o.shuffle ? rand : null))
   }
   const quotas = pools.map((p, i) => {
-    const q = p.length === 0 ? 0 : Math.min(perGroupCap, Math.max(1, Math.ceil(p.length * ratio)))
+    // 내림 — 올림이면 묶음마다 한 문장씩 넘쳐 짧은 분량이 목표의 1.5배가 된다 (모자란 만큼은 아래에서 하나씩 채운다)
+    const q = p.length === 0 ? 0 : Math.min(perGroupCap, Math.max(1, Math.floor(p.length * ratio)))
     extend(i, q)
     return q
   })
@@ -816,8 +818,13 @@ function buildGrouped(all: StageGroup[], o: BuildOptions, opts: ScoreOpts, rand:
     total += syllableCount(orders[i][quotas[i]].t, opts)
     quotas[i]++
   }
+  // 한 바퀴를 넘겨 같은 문장이 여러 번 든 묶음도 고르게 벌리고, 바로 이어 나오지 않게 (묶음이 바뀌는 자리도)
+  let last: string | undefined
   return orders.flatMap((ord, i) => {
     const picked = ord.slice(0, quotas[i])
-    return o.shuffle ? shuffle(picked, rand) : picked
+    if (!o.shuffle) return picked
+    const seq = declump(spreadShuffle(picked, rand), last)
+    last = seq.length > 0 ? seq[seq.length - 1].t : last
+    return seq
   })
 }

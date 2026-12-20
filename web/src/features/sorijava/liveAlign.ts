@@ -101,6 +101,17 @@ function allocRow(len: number): Uint16Array | null {
   }
 }
 
+/** 결과의 음절별 상태 배열 — 마찬가지로 메모리가 모자라면 null */
+function allocStatus(len: number): Uint8Array | null {
+  try {
+    return new Uint8Array(len)
+  } catch {
+    return null
+  }
+}
+
+const NO_STATUS = new Uint8Array(0)
+
 /** 비용은 최대 입력 길이(≤ HARD_CAP) 이내라 Uint16 으로 충분 — 메모리 = 입력×원문×2B */
 export class LiveAligner {
   private readonly m: number
@@ -111,6 +122,8 @@ export class LiveAligner {
   /** peek 중일 때만 — 같은 비용이면 가장 가까운 맞는 자리를 끝으로 (홑자모는 여러 칸에 맞아 커서가 앞으로 튀지 않게) */
   private tentNear = false
   private capped = false
+  /** 마지막으로 온전히 낸 확정 결과 — 결과를 만들 메모리조차 모자라면 이것을 상한 표시와 함께 돌려준다 */
+  private good: AlignResult = { status: NO_STATUS, end: 0, ok: 0, sub: 0, miss: 0, ins: 0, typed: 0, tailExtra: false, lastJ: -1, capped: false }
 
   constructor(private readonly target: string[]) {
     this.m = target.length
@@ -162,13 +175,13 @@ export class LiveAligner {
    * @param near 같은 비용의 맞는 자리 중 가장 가까운 곳을 끝으로 — 홑자모('ㅇ' 은 ㅇ 초성 모든 칸에 맞는다)용
    */
   peek(fits: (j: number) => boolean, near = false): AlignResult {
-    // 상한에 닿았으면 잠정 음절도 채점 밖 — 확정분 그대로
-    if (this.typed.length >= maxTypedFor(this.m)) return this.result()
+    // 상한에 닿았으면 잠정 음절도 채점 밖 — 확정분 그대로, 못 넣었다고 알린다
+    if (this.typed.length >= maxTypedFor(this.m)) return { ...this.result(), capped: true }
     const m = this.m
     const n = this.typed.length
     const up = this.rows[n]
     const row = allocRow(m + 1)
-    if (!row) return this.result()
+    if (!row) return { ...this.result(), capped: true }
     row[0] = n + 1
     for (let j = 1; j <= m; j++) {
       const diag = up[j - 1] + (fits(j - 1) ? 0 : 1)
@@ -199,9 +212,14 @@ export class LiveAligner {
   private result(): AlignResult {
     const n = this.typed.length
     const m = this.m
-    const status = new Uint8Array(m)
+    const status = allocStatus(m)
+    // 행은 만들었는데 결과 배열을 못 만들면 — 던지지 않고(던지면 그만하기도 안 먹는다) 앞서 낸 결과에 상한 표시
+    if (!status) {
+      this.capped = true
+      return { ...this.good, capped: true }
+    }
     const capped = this.capped
-    if (n === 0) return { status, end: 0, ok: 0, sub: 0, miss: 0, ins: 0, typed: 0, tailExtra: false, lastJ: -1, capped }
+    if (n === 0) return this.keep({ status, end: 0, ok: 0, sub: 0, miss: 0, ins: 0, typed: 0, tailExtra: false, lastJ: -1, capped })
     const last = this.rows[n]
     // 끝 위치: 비용 최소 중에서
     //  1) 마지막 입력이 원문과 '맞아떨어지는' 가장 먼 곳 — 사용자가 실제로 거기까지 쳤다는 뜻
@@ -255,7 +273,13 @@ export class LiveAligner {
     }
     // 직전 입력이 이미 끝에 닿아 있고 거기서 1(첨가)만 더한 것이 최적 비용이면, 지금 친 글자는 끝에 덧붙은 첨가다
     const tailExtra = end === m && n > 1 && this.rows[n - 1][m] + 1 === best
-    return { status, end, ok, sub, miss, ins, typed: n, tailExtra, lastJ, capped }
+    return this.keep({ status, end, ok, sub, miss, ins, typed: n, tailExtra, lastJ, capped })
+  }
+
+  /** 확정 결과만 기억 (잠정 음절을 붙여 본 peek 결과는 빼고) */
+  private keep(r: AlignResult): AlignResult {
+    if (!this.tentFits) this.good = r
+    return r
   }
 }
 

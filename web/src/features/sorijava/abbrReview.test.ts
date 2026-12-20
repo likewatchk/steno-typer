@@ -163,7 +163,7 @@ describe('1~10단계와 일관성', () => {
 describe('11단계 본문 — 차례로 복습', () => {
   const seeded = () => {
     let x = 7
-    return () => ((x = (x * 1103515245 + 12345) % 2 ** 31) / 2 ** 31)
+    return () => ((x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31)
   }
   const base = { stage: 11, part: 'words' as const, cumulative: true, shuffle: true }
 
@@ -203,9 +203,36 @@ describe('11단계 본문 — 차례로 복습', () => {
       for (const target of [30, 200, 300]) {
         const items = buildSessionItems({ ...base, pick, targetSyllables: target, rand: seeded() })
         const total = items.reduce((n, i) => n + syllableCount(i.t, scoreOptsFor('abbr')), 0)
-        const all = buildSessionItems({ ...base, pick, targetSyllables: 'all' })
-        const max = all.reduce((n, i) => n + syllableCount(i.t, scoreOptsFor('abbr')), 0)
-        expect(total, `${pick} ${target}`).toBeGreaterThanOrEqual(Math.min(target, max))
+        // 고른 문장을 다 쳐도 모자라면 한 바퀴 더 — 언제나 목표만큼
+        expect(total, `${pick} ${target}`).toBeGreaterThanOrEqual(target)
+      }
+    }
+  })
+
+  it('분량 목표를 크게 넘기지 않는다 — 넘쳐도 문장 하나만큼 (짧은 분량이 1.5배로 늘지 않게)', () => {
+    const syl = (t: string) => syllableCount(t, scoreOptsFor('abbr'))
+    const longest = Math.max(...buildSessionItems({ ...base, targetSyllables: 'all' }).map((i) => syl(i.t)))
+    const rand = seeded()
+    for (const pick of ['all', 's3', 's10', 'seumnikka']) {
+      for (const shuffle of [true, false]) {
+        for (const target of [300, 400, 600, 1650]) {
+          const total = buildSessionItems({ ...base, pick, shuffle, targetSyllables: target, rand }).reduce((n, i) => n + syl(i.t), 0)
+          expect(total, `${pick} ${target}`).toBeGreaterThanOrEqual(target)
+          expect(total - target, `${pick} ${target}${shuffle ? '' : ' 섞기 끔'}`).toBeLessThan(longest)
+        }
+      }
+    }
+  })
+
+  it('한 바퀴를 넘겨도 같은 문장이 바로 이어 나오지 않는다 — 약어 하나·단계 하나만 골라도, 늦은 시작 주제에서도', () => {
+    const rand = seeded()
+    for (let rep = 0; rep < 8; rep++) {
+      for (const [pick, from] of [['seumnikka', 0], ['s1', 0], ['s10', 0], ['all', 10], ['all', 9], ['all', 0]] as const) {
+        for (const target of [400, 1650, 2000]) {
+          const items = buildSessionItems({ ...base, pick, from, targetSyllables: target, rand })
+          const twice = items.filter((it, k) => k > 0 && items[k - 1].t === it.t).map((it) => it.t)
+          expect(twice, `${pick} from=${from} ${target}`).toEqual([])
+        }
       }
     }
   })

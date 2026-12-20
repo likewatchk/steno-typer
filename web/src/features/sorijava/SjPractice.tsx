@@ -172,8 +172,10 @@ interface LiveView {
   compCls: string | null
   /** 조합 중 음절 (없으면 null) — 끝 글자를 덜 친 채 멈췄는지 */
   comp: string | null
+  /** 조합 이벤트 없이 들어온 입력의 끝이 홑자모 — 아직 치는 중일 수 있다 (조합 이벤트를 안 내는 입력기) */
+  bareTail: boolean
 }
-const EMPTY_VIEW: LiveView = { res: EMPTY, compAt: -1, compCls: null, comp: null }
+const EMPTY_VIEW: LiveView = { res: EMPTY, compAt: -1, compCls: null, comp: null, bareTail: false }
 
 /** 입력창 끝 글자가 IME 조합 대상(한글)인가 — 끝이 공백·부호면 조합 중 플래그가 남아 있어도 조합 음절이 아니다 */
 const HANGUL_END_RE = /[가-힣ㄱ-ㅎㅏ-ㅣ]$/u
@@ -273,9 +275,12 @@ function Run({
   const pendingRef = useRef(false)
   const startedRef = useRef<number | null>(null)
   const endedRef = useRef(false)
-  /** 실제 마지막 입력 시각 (종료 시 다시 채점하는 것은 빼고) */
+  /** 실제 마지막 입력 시각 — 입력창 글이 바뀐 때만 (종료 시 다시 채점, 조합 끝 이벤트만 온 다시 채점은 빼고) */
   const lastInputRef = useRef(0)
-  /** 자동 완주 직후 Esc 를 무시할 때까지 — 그만하려고 누르던 Esc 가 결과를 건너뛰고 가이드로 나가지 않게 */
+  const lastRawRef = useRef('')
+  /** 지금 떠 있는 '끝까지 쳤습니다' 안내 — 그걸 보고 그만하기를 누르면 걸린 시간은 마지막 입력까지만 */
+  const endBlockRef = useRef<string | null>(null)
+  /** 결과가 뜬 직후 Esc 를 무시할 때까지 — 그만하려고 누르던(또는 누른 채 있던) Esc 가 결과를 건너뛰고 가이드로 나가지 않게 */
   const escGuardRef = useRef(0)
 
   // ---- 입력 → 채점 (rAF 로 합침) ----
@@ -297,12 +302,16 @@ function Run({
       setStartedAt(t)
     }
     setNow(t) // 내 자수가 시계 틱(0.1초)을 기다리지 않게
-    setLastInputAt(t)
-    if (!final) lastInputRef.current = t
+    // 글이 바뀐 때만 '마지막 입력' — 그만하기를 누르려다 포커스가 빠져 조합 끝 이벤트만 온 것은 입력이 아니다
+    if (!final && raw !== lastRawRef.current) {
+      lastRawRef.current = raw
+      lastInputRef.current = t
+      setLastInputAt(t)
+    }
     const r = aligner.update(typed)
     setRes(r)
     if (!composing) {
-      setView({ res: r, compAt: -1, compCls: null, comp: null })
+      setView({ res: r, compAt: -1, compCls: null, comp: null, bareTail: !final && all.length > 0 && BARE_JAMO_RE.test(all[all.length - 1]) })
       return { r, comp: null, v: r }
     }
     // 화면은 조합 중 음절까지 — 고쳐 치는 즉시 색이 바뀌고 커서가 나아간다.
@@ -317,7 +326,7 @@ function Run({
     const compAt = dup ? -1 : v.lastJ
     // 맞을 수 있으면 잠정 정답, 홑자모인데 안 맞으면 아직 모름(흐릿), 완성형인데 안 맞으면 정렬대로 오자
     const compCls = compAt < 0 ? null : fits(compAt) ? s.tent : bare ? s.pending : null
-    setView({ res: v, compAt, compCls, comp })
+    setView({ res: v, compAt, compCls, comp, bareTail: false })
     return { r, comp, v }
   }
 
@@ -372,10 +381,12 @@ function Run({
     if (endedRef.current) return
     cancelSettle()
     const out = rescore ? score(true) : null
-    // 끝까지 다 치고 (안내를 읽다가) 그만하기를 누른 경우 — 걸린 시간은 마지막 입력까지만 (자수가 깎이지 않게)
-    if (!auto && out && m > 0 && out.r.end >= m && lastInputRef.current > 0) at = Math.min(at, lastInputRef.current)
+    // 끝까지 다 치고 (안내를 읽다가) 그만하기를 누른 경우 — 걸린 시간은 마지막 입력까지만 (자수가 깎이지 않게).
+    // 끝 부호·끝 글자 받침만 남긴 안내('이대로 끝내려면 그만하기')를 보고 누른 것도 같다
+    const atEnd = m > 0 && ((out !== null && out.r.end >= m) || endBlockRef.current !== null)
+    if (!auto && atEnd && lastInputRef.current > 0) at = Math.min(at, lastInputRef.current)
     endedRef.current = true
-    escGuardRef.current = auto ? performance.now() + RESULT_GUARD_MS : 0
+    escGuardRef.current = performance.now() + RESULT_GUARD_MS
     setJumpAsk(null)
     setEnded({ at, auto })
   }
@@ -401,7 +412,8 @@ function Run({
   // Esc = 그만하고 결과 보기 (IME 조합 취소용 Esc 는 무시)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      // 누른 채 있어 되풀이되는 Esc 도 무시 — 그만하기 Esc 가 결과 창까지 닫아 버리지 않게
+      if (e.key !== 'Escape' || e.repeat || e.isComposing || e.keyCode === 229) return
       // 시작 주제 확인을 묻는 중이면 Esc 는 그 질문만 닫는다
       if (jumpAskRef.current !== null && !endedRef.current) {
         setJumpAsk(null)
@@ -474,9 +486,10 @@ function Run({
               : view.compCls === s.tent
                 ? 'partial'
                 : 'last'
-            : vr.status[m - 1] !== ST_OK
+            : vr.status[m - 1] !== ST_OK && !(view.bareTail && !idle) // 홑자모로 끝났으면 아직 치는 중일 수 있다 — 멈춘 뒤에만
               ? 'last'
               : null
+  endBlockRef.current = endBlock
   const endHow =
     endBlock === 'punct'
       ? `마지막 ${PUNCT_NAME[lastCh] ?? '부호'}를 치면`
