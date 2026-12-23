@@ -166,6 +166,24 @@ describe('buildSessionItems', () => {
     }
   })
 
+  it('섞기를 끄고 누적 — 끼워 넣은 복습이 앞뒤 글과 같지 않다 (같은 글이 연달아 안 나온다)', () => {
+    const rand = seeded()
+    for (const st of BASIC_STAGES.filter((s) => !s.drills && !s.sections && s.no > 1 && s.no <= 10)) {
+      for (const part of ['words', 'abbr', 'sentences', 'mix'] as const) {
+        const book = stageItems(st, part).map((i) => i.t)
+        // 교재 순서 자체에 같은 글이 붙어 있지는 않다 — 붙어 나오면 끼워 넣은 복습 탓
+        expect(book.some((t, k) => k > 0 && book[k - 1] === t), `${st.no}단계 ${part}: 교재`).toBe(false)
+        for (const target of [60, 300, 'all'] as const) {
+          for (let n = 0; n < 40; n++) {
+            const items = buildSessionItems({ stage: st.no, part, cumulative: true, shuffle: false, targetSyllables: target, rand })
+            const twice = items.filter((it, k) => k > 0 && items[k - 1].t === it.t).map((it) => it.t)
+            expect(twice, `${st.no}단계 ${part} ${target}`).toEqual([])
+          }
+        }
+      }
+    }
+  })
+
   it('누적 — 현재 단계와 복습이 처음부터 번갈아 나온다 (어디서 끊어도 반반, 한 항목 차이)', () => {
     for (const target of ['all', 60, 2000] as const) {
       const items = buildSessionItems({ stage: 20, part: 'mix', cumulative: true, shuffle: true, targetSyllables: target, rand: seeded() })

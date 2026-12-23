@@ -395,6 +395,12 @@ describe('모의고사 — 시험 보기', () => {
     await type('국민 여러분')
     const ta = container.querySelector('textarea')!
     const ask = () => container.querySelector('[role="alertdialog"]')
+    // 묻는 버튼은 입력창 포커스를 가져가지 않는다 — 질문을 둔 채 그냥 이어 쳐도 글이 들어간다
+    for (const label of ['제출', '← 목록']) {
+      const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      act(() => void button(label)!.dispatchEvent(down))
+      expect(down.defaultPrevented, label).toBe(true)
+    }
     click('제출')
     expect(ask()!.textContent).toContain('이대로 제출할까요?')
     expect(container.querySelector('[role="dialog"]')).toBeNull()
@@ -412,8 +418,16 @@ describe('모의고사 — 시험 보기', () => {
     click('제출')
     act(() => void ta.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
     expect(ask()).toBeNull()
-    // 버튼으로 묻고 Esc 로 확인해도 된다
+    // 버튼으로 연 질문에서 Esc 는 취소 — 「제출하면 더 고칠 수 없습니다」를 보고 누른 Esc 가 제출이 되면 안 된다
     click('제출')
+    expect(ask()!.textContent).toContain('제출하면 더 고칠 수 없습니다')
+    esc()
+    expect(ask()).toBeNull()
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(ta.readOnly).toBe(false)
+    // Esc 로 연 질문은 Esc 한 번 더로 제출
+    esc()
+    expect(ask()!.textContent).toContain('Esc 를 한 번 더 누르면 제출합니다')
     esc()
     expect(container.querySelector('[role="dialog"]')!.textContent).toContain('불합격')
     // 끝난 답안은 더 고칠 수 없다
@@ -466,12 +480,13 @@ describe('모의고사 — 시험 보기', () => {
 
   it('실전(5분 · 시험처럼)은 기록에 남는다 — 본 횟수 · 최고 정확도 · 합격한 자수, 한 번에 한 번만', async () => {
     fakeClock()
-    await openRun({ minutes: 5 })
+    const id = EXAMS[0].id
+    await openRun({ minutes: 5, id })
     await type(FULL.slice(0, 20))
     submit()
     expect(container.querySelector('[role="dialog"]')!.textContent).toContain('불합격')
     expect(container.querySelector('[role="dialog"]')!.textContent).not.toContain('기록에는 남기지 않습니다')
-    const first = loadExamLog()['test-1']
+    const first = loadExamLog()[id]
     expect(first.tries).toBe(1)
     expect(first.pass).toBe(0)
     expect(first.acc).toBeGreaterThan(0.3)
@@ -486,14 +501,53 @@ describe('모의고사 — 시험 보기', () => {
     esc()
     esc()
     expect(container.querySelector('[role="dialog"]')!.textContent).toContain('합격')
-    expect(loadExamLog()).toEqual({ 'test-1': { tries: 2, acc: 1, tasu: 300, pass: 300 } })
+    expect(loadExamLog()).toEqual({ [id]: { tries: 2, acc: 1, tasu: 300, pass: 300 } })
     // 결과 창에서 시간이 더 흘러도 (남아 있던 제한 시간 타이머) 다시 적히지 않는다
     await advance(READ_MS + 600000 + 1000)
-    expect(loadExamLog()['test-1'].tries).toBe(2)
+    expect(loadExamLog()[id].tries).toBe(2)
     click('다른 글 고르기')
     expect(useApp.getState().screen.name).toBe('home')
-    // 목록에 기록이 보인다 (목록에 없는 시험용 id 라 줄 대신 요약으로 확인)
+    // 목록에 기록이 보인다
     await settle(() => expect(text()).toContain('실전 기록 1편 · 합격 1편'))
+  })
+
+  it('목록에서 빠진 글의 기록은 요약에 세지 않는다 — 줄로 보이는 글만', async () => {
+    mem.set('steno-sj-exam-log', JSON.stringify({ 'gone-1': { tries: 3, acc: 0.95, tasu: 300, pass: 300 }, [EXAMS[0].id]: { tries: 1, acc: 0.5, tasu: 300, pass: 0 } }))
+    await openTab()
+    expect(text()).toContain('실전 기록 1편 · 합격 0편')
+  })
+
+  it('기록을 저장하지 못하면(저장소가 막힘·가득 참) 결과 창에서 알린다 — 조용히 넘어가지 않는다', async () => {
+    fakeClock()
+    await openRun({ minutes: 5 })
+    await type(FULL)
+    const set = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError')
+    })
+    submit()
+    const dlg = container.querySelector('[role="dialog"]')!
+    expect(dlg.textContent).toContain('합격')
+    expect(dlg.textContent).toContain('이 결과를 기록에 저장하지 못했습니다')
+    // 다시 볼 때는 안내가 지워져 있고, 저장이 되면 뜨지 않는다
+    set.mockRestore()
+    click('같은 글 다시')
+    await type(FULL)
+    submit()
+    expect(container.querySelector('[role="dialog"]')!.textContent).not.toContain('저장하지 못했습니다')
+    expect(loadExamLog()['test-1'].tries).toBe(1)
+  })
+
+  it('기록을 남기지 않는 방식(맛보기)은 저장소가 막혀 있어도 저장 실패 안내가 없다', async () => {
+    fakeClock()
+    await openRun()
+    await type(FULL)
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError')
+    })
+    submit()
+    const dlg = container.querySelector('[role="dialog"]')!
+    expect(dlg.textContent).toContain('기록에는 남기지 않습니다')
+    expect(dlg.textContent).not.toContain('저장하지 못했습니다')
   })
 
   it('틀린 곳 보기 — 결과 창을 접고 채점된 원문을 본다 · Esc 나 버튼으로 결과로 돌아온다', async () => {

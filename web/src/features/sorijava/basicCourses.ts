@@ -663,20 +663,28 @@ function interleave(a: SjItem[], b: SjItem[], rand: () => number): SjItem[] {
   return [...at(a), ...at(b)].sort((p, q) => p.x - q.x).map((e) => e.it)
 }
 
-/** 같은 글이 바로 이어 나오지 않게 — 겹치면 앞뒤와 안 겹치는 다른 자리의 글과 맞바꾼다 (바꿀 데가 없으면 그대로) */
-function declump(seq: SjItem[], before: string | undefined): SjItem[] {
+/**
+ * 같은 글이 바로 이어 나오지 않게 — 겹치면 앞뒤와 안 겹치는 다른 자리의 글과 맞바꾼다 (바꿀 데가 없으면 그대로).
+ * @param movable 옮겨도 되는 항목 — 주면 그 항목끼리만 맞바꾼다 (섞기를 껐을 때: 복습 항목만 옮기고 현재 단계는 교재 순서 그대로)
+ */
+function declump(seq: SjItem[], before: string | undefined, movable?: (it: SjItem) => boolean): SjItem[] {
   const n = seq.length
   const clash = (k: number) => k >= 0 && k < n && seq[k].t === (k === 0 ? before : seq[k - 1].t)
+  const can = (k: number) => !movable || movable(seq[k])
   const swap = (i: number, j: number) => {
     ;[seq[i], seq[j]] = [seq[j], seq[i]]
   }
   for (let i = 0; i < n; i++) {
     if (!clash(i)) continue
+    // 겹친 둘 중 옮길 수 있는 쪽 — 뒤의 것, 안 되면 앞의 것
+    const a = can(i) ? i : i > 0 && can(i - 1) ? i - 1 : -1
+    if (a < 0) continue
     for (let d = 1; d < n; d++) {
-      const j = (i + d) % n
-      swap(i, j)
-      if (!clash(i) && !clash(i + 1) && !clash(j) && !clash(j + 1)) break
-      swap(i, j)
+      const j = (a + d) % n
+      if (!can(j)) continue
+      swap(a, j)
+      if (!clash(a) && !clash(a + 1) && !clash(j) && !clash(j + 1)) break
+      swap(a, j)
     }
   }
   return seq
@@ -704,7 +712,12 @@ export function buildSessionItems(o: BuildOptions): SjItem[] {
   const lap = (before: string | undefined): SjItem[] => {
     const review = prev.length > 0 ? shuffle(prev, rand).slice(0, own.length) : []
     // 섞기를 꺼도 복습은 사이사이 끼워 넣는다 (현재 단계는 교재 순서 그대로) — 뒤에 몰아 붙이면 짧은 분량에서는 복습이 아예 안 나온다
-    if (!doShuffle) return review.length > 0 ? interleave(own, review, rand) : own.slice()
+    if (!doShuffle) {
+      if (review.length === 0) return own.slice()
+      // 복습에서 같은 글이 연달아 뽑히거나 바퀴가 바뀌는 자리에서 겹치면 복습 항목끼리만 자리를 바꾼다
+      const pool = new Set(review)
+      return declump(interleave(own, review, rand), before, (it) => pool.has(it))
+    }
     const mine = spreadShuffle(own, rand)
     return declump(review.length > 0 ? interleave(mine, spreadShuffle(review, rand), rand) : mine, before)
   }

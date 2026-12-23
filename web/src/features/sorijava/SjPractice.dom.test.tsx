@@ -10,6 +10,7 @@ import App from '../../app/App.tsx'
 import { useApp } from '../../app/store.ts'
 import { ABBR_DRILLS } from './abbrReview.ts'
 import { BASIC_STAGES, buildSessionItems, stageItems } from './basicCourses.ts'
+import { maxTypedFor } from './liveAlign.ts'
 import { DEFAULT_SJ, loadSj, saveSj, type SjConfig } from './sjPrefs.ts'
 import s from './SjPractice.module.css'
 import g from './SoriJava.module.css'
@@ -386,6 +387,16 @@ describe('소리자바 따라치기', () => {
     expect(text()).not.toContain('완주')
     await typeAll(full)
     expect(text()).toContain('완주')
+  })
+
+  it('채점된 글자가 하나도 없이 그만하면 정확도는 100.0% 가 아니라 —', async () => {
+    await open({ ...CFG, reveal: 'flow' })
+    await typeAll('.')
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    await frames()
+    expect(text()).toContain('연습 결과')
+    expect(text()).not.toContain('100.0%')
+    expect(container.querySelector(`.${s.bigNum}`)!.textContent).toBe('—')
   })
 
   it('그만하기 순간 조합 중이던 홑자모는 첨가로 세지 않는다', async () => {
@@ -1008,6 +1019,15 @@ describe('입력 상한 안내', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull()
     // 결과에도 남긴다 — 상한 뒤는 반영되지 않은 점수라는 것
     expect(text()).toContain('상한을 넘은 뒷부분은 채점하지 못했습니다')
+  })
+
+  it('상한에 딱 닿은 뒤 조합 중인 음절 — 그 음절부터 채점에 안 들어가니 확정을 기다리지 않고 바로 알린다', async () => {
+    await open()
+    const cap = maxTypedFor(10)
+    await typeAll('그자가' + '흐'.repeat(cap - 3))
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    await composeTo('그자가' + '흐'.repeat(cap - 3) + '흐')
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('채점하지 못합니다')
   })
 
   it('보통 결과에는 상한 안내가 없다', async () => {

@@ -16,7 +16,7 @@
  * - 모의고사(exam): 본문은 고른 연설문. 자동 완주 없이 제출(Esc)하거나 시간(낭독 + 수정)이 다 되면 끝난다.
  *   '시험처럼'은 낭독이 끝나면 원문과 실시간 채점을 가리고 친 글만 보며 고친다. 판정은 원문 전체 기준(못 친 뒷부분 = 탈자).
  */
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { useApp } from '../../app/store.ts'
 import { canBecomeSyllable } from '../../lib/hangul.ts'
 import StenoInput, { type StenoInputHandle } from '../typing/StenoInput.tsx'
@@ -253,6 +253,13 @@ export default function SjPractice({ config, exam }: { config: SjConfig; exam?: 
 /** @property timeUp 모의고사 제한 시간이 다 돼 끝났다 */
 type Ended = { at: number; auto: boolean; timeUp: boolean }
 
+/**
+ * 모의고사를 치는 중의 확인 질문 — 목록으로 나가려 함(leave — 친 글이 사라진다) ·
+ * 「제출」 버튼을 누름(submit) · Esc 로 제출하려 함(escSubmit — 한 번 더 누르면 제출)
+ */
+type ExamAsk = 'leave' | 'submit' | 'escSubmit'
+const isSubmitAsk = (a: ExamAsk | null) => a === 'submit' || a === 'escSubmit'
+
 function Run({
   config,
   exam,
@@ -292,10 +299,12 @@ function Run({
   const [jumpAsk, setJumpAsk] = useState<number | null>(null)
   const jumpAskRef = useRef<number | null>(null)
   jumpAskRef.current = jumpAsk
-  /** 모의고사를 치는 중에 목록으로 나가려 함(leave — 친 글이 사라진다) · Esc 로 제출하려 함(submit — 잘못 눌러 끝나지 않게) */
-  const [examAsk, setExamAsk] = useState<'leave' | 'submit' | null>(null)
-  const examAskRef = useRef<'leave' | 'submit' | null>(null)
+  /** 모의고사를 치는 중의 확인 질문 (잘못 누른 버튼·키에 끝나지 않게) */
+  const [examAsk, setExamAsk] = useState<ExamAsk | null>(null)
+  const examAskRef = useRef<ExamAsk | null>(null)
   examAskRef.current = examAsk
+  /** 모의고사 기록을 저장하지 못했다 (브라우저 저장소가 막혔거나 가득 참) — 결과 창에서 알린다 */
+  const [recFailed, setRecFailed] = useState(false)
   /** 모의고사 결과 창을 접고 채점된 본문을 보는 중 */
   const [reviewing, setReviewing] = useState(false)
   const reviewingRef = useRef(false)
@@ -343,7 +352,8 @@ function Run({
     // 원문을 가린 뒤엔 채점 결과를 보여 주지 않는다 — 글 한가운데를 고칠 때마다 표를 다시 채우지 않고, 끝낼 때 한 번에 채점한다.
     // (상한을 넘은 것만은 바로 알린다)
     if (!final && hiddenRef.current) {
-      const over = typed.length > maxTypedFor(m)
+      // 조합 중인 음절까지 센다 — 상한에 딱 닿은 뒤 치는 글자부터 바로 알린다
+      const over = all.length > maxTypedFor(m)
       setRes((prev) => (prev.capped === over ? prev : { ...prev, capped: over }))
       return null
     }
@@ -409,7 +419,7 @@ function Run({
 
   function onDirty() {
     // 제출할지 묻는 중에 계속 치면 — 계속 치겠다는 뜻
-    if (examAskRef.current === 'submit') setExamAsk(null)
+    if (isSubmitAsk(examAskRef.current)) setExamAsk(null)
     if (!pendingRef.current) {
       pendingRef.current = true
       requestAnimationFrame(recompute)
@@ -438,7 +448,7 @@ function Run({
       setView({ res: fin, compAt: -1, compCls: null, comp: null, bareTail: false })
       const v = examVerdict(fin, m)
       // 상한에 걸려 다 채점하지 못한 결과는 기록하지 않는다
-      if (!fin.capped) recordExam(exam, v.acc, v.pass)
+      if (!fin.capped && !recordExam(exam, v.acc, v.pass)) setRecFailed(true)
     }
     // 끝까지 다 치고 (안내를 읽다가) 그만하기를 누른 경우 — 걸린 시간은 마지막 입력까지만 (자수가 깎이지 않게).
     // 끝 부호·끝 글자 받침만 남긴 안내('이대로 끝내려면 그만하기')를 보고 누른 것도 같다
@@ -460,7 +470,7 @@ function Run({
     const onEnd = () => onDirty()
     // 제출할지 묻는 중에 입력창으로 돌아와 커서를 옮기거나 누르면 — 계속 치겠다는 뜻 (글이 안 바뀌는 키라도)
     const onBack = (e: Event) => {
-      if (examAskRef.current !== 'submit' || endedRef.current) return
+      if (!isSubmitAsk(examAskRef.current) || endedRef.current) return
       if (e instanceof KeyboardEvent && (e.key === 'Escape' || MOD_KEY_RE.test(e.key))) return
       setExamAsk(null)
     }
@@ -538,8 +548,12 @@ function Run({
         if (reviewingRef.current) setReviewing(false)
         else if (!exam) go({ name: 'home' })
       } else if (startedRef.current === null) go({ name: 'home' })
-      // 모의고사는 Esc 한 번으로 끝나지 않는다 (15분 친 글이 잘못 누른 키에 제출되지 않게) — 한 번 더 누르면 제출
-      else if (exam && examAskRef.current !== 'submit') setExamAsk('submit')
+      // 모의고사는 Esc 한 번으로 끝나지 않는다 (15분 친 글이 잘못 누른 키에 제출되지 않게) — 한 번 더 누르면 제출.
+      // 「제출」 버튼으로 연 질문에서는 Esc 가 닫기다 (나갈지 묻는 질문과 같게 — 닫으려던 Esc 에 제출되지 않게)
+      else if (exam && examAskRef.current === 'submit') {
+        setExamAsk(null)
+        inputRef.current?.focus()
+      } else if (exam && examAskRef.current !== 'escSubmit') setExamAsk('escSubmit')
       else finish(false)
     }
     window.addEventListener('keydown', onKey)
@@ -596,6 +610,8 @@ function Run({
         : `${config.stage}단계 ${stage.title} · ${partLabel(config.stage, config.part)}${config.cumulative && prevStagesFor(config.stage).length > 0 ? ' · 누적' : ''}`
   // 끝까지 왔는데 자동 완주가 안 되는 까닭 — 끝에 더 쳤거나, 끝 글자가 틀렸다 (조합 중이라 아직 모르는 글자는 빼고)
   const vr = view.res
+  // 상한 알림은 조합 중인 음절까지 넣은 결과로 — 그 음절부터 이미 채점에 안 들어간다
+  const capped = res.capped || (!hidden && vr.capped)
   // 부호까지 채점하는 범위에서 끝 부호만 남기고 멈췄을 때도 (잠깐 멈춘 뒤에만 — 치는 흐름 중엔 안 띄운다)
   const lastCh = sess.norm[m - 1] ?? ''
   const idle = now - lastInputAt >= END_IDLE_MS
@@ -646,10 +662,15 @@ function Run({
     else setJumpAsk(g)
   }
 
+  // 시험 중 묻는 버튼(목록 · 제출)은 입력창 포커스를 가져가지 않는다 — 묻는 줄을 두고 그냥 이어 쳐도 글이 들어가게
+  const keepFocus = (e: ReactMouseEvent) => {
+    if (exam && running) e.preventDefault()
+  }
+
   return (
     <div className={s.page}>
       <header className={s.header}>
-        <button className="ghost" onClick={() => (exam && running ? setExamAsk('leave') : go({ name: 'home' }))}>
+        <button className="ghost" onMouseDown={keepFocus} onClick={() => (exam && running ? setExamAsk('leave') : go({ name: 'home' }))}>
           {exam ? '← 목록' : '← 가이드'}
         </button>
         <span className={s.title}>{title}</span>
@@ -660,9 +681,12 @@ function Run({
           {/* 원문을 가린 뒤엔 실시간 채점도 가린다 — 시험에선 어디가 틀렸는지 알려 주지 않는다 */}
           {!hidden && (
             <>
-              <span className={s.stat}>
-                내 자수 <b className="num">{myTasu}</b>
-              </span>
+              {/* 모의고사의 내 자수는 낭독 중에만 — 수정 시간까지 나눈 숫자는 속도가 아니다 */}
+              {(!exam || startedAt === null || reading) && (
+                <span className={s.stat}>
+                  내 자수 <b className="num">{myTasu}</b>
+                </span>
+              )}
               <span className={s.stat}>
                 정확도 <b className="num">{exam && ended !== null ? fmtAcc(liveAcc) : res.end === 0 ? '—' : exam ? fmtAcc(liveAcc) : (liveAcc * 100).toFixed(1)}</b>%
               </span>
@@ -672,7 +696,7 @@ function Run({
             <span className={`${s.stat} num`}>{fmtTime(elapsed)}</span>
           ) : startedAt === null ? (
             <span className={`${s.stat} num`}>
-              낭독 {fmtTime(limit.readMs)} · 수정 {fmtTime(Math.round(limit.limitMs - limit.readMs))}
+              낭독 {fmtLeft(limit.readMs)} · 수정 {fmtLeft(Math.round(limit.limitMs - limit.readMs))}
             </span>
           ) : (
             <span className={`${s.stat} ${!reading && leftMs <= 60000 ? s.timeLow : ''}`}>
@@ -688,7 +712,11 @@ function Run({
         {ended === null &&
           (exam ? (
             // 바로 끝내지 않고 한 번 묻는다 — 15분 친 글이 잘못 누른 버튼에 제출되지 않게 (Esc 첫 번과 같다)
-            running && <button onClick={() => setExamAsk('submit')}>제출</button>
+            running && (
+              <button onMouseDown={keepFocus} onClick={() => setExamAsk('submit')}>
+                제출
+              </button>
+            )
           ) : (
             <button onClick={() => (startedRef.current === null ? go({ name: 'home' }) : finish(false))}>그만하기</button>
           ))}
@@ -729,7 +757,7 @@ function Run({
             </>
           ) : (
             <>
-              <span>이대로 제출할까요? Esc 를 한 번 더 누르면 제출합니다.</span>
+              <span>{examAsk === 'escSubmit' ? '이대로 제출할까요? Esc 를 한 번 더 누르면 제출합니다.' : '이대로 제출할까요? 제출하면 더 고칠 수 없습니다.'}</span>
               <button className="primary" onClick={() => finish(false)}>
                 제출하기
               </button>
@@ -786,12 +814,13 @@ function Run({
         )}
       </div>
 
-      <div className={s.hintBar}>
+      {/* 모의고사의 시작 전·원문 가린 뒤 안내는 길다 — 좁은 화면에서 두 줄로 잘리지 않게 다 보인다 */}
+      <div className={exam && ended === null && (startedAt === null || hidden) ? `${s.hintBar} ${s.hintWrap}` : s.hintBar}>
         {exam && limit && startedAt === null ? (
           <span>
             {exam.reveal === 'flow'
-              ? `첫 글자를 치면 낭독이 시작됩니다 · 1분에 ${exam.tasu}자씩 글이 나타나고, 낭독(${fmtTime(limit.readMs)})이 끝나면 원문을 가리고 ${exam.minutes * FIX_RATIO}분 동안 고칩니다`
-              : `첫 글자를 치면 시작합니다 · 원문을 보며 치는 연습 · 제한 시간 ${fmtTime(limit.limitMs)}`}
+              ? `첫 글자를 치면 낭독이 시작됩니다 · 1분에 ${exam.tasu}자씩 글이 나타나고, 낭독(${fmtLeft(limit.readMs)})이 끝나면 원문을 가리고 ${exam.minutes * FIX_RATIO}분 동안 고칩니다`
+              : `첫 글자를 치면 시작합니다 · 원문을 보며 치는 연습 · 제한 시간 ${fmtLeft(limit.limitMs)}`}
           </span>
         ) : hidden ? (
           <span>원문과 실시간 채점은 가렸습니다 · 다 고쳤으면 제출을 누르세요 (Esc 두 번) · 시간이 다 되면 저절로 제출됩니다</span>
@@ -816,13 +845,13 @@ function Run({
         )}
       </div>
 
-      {res.capped && ended === null && (
+      {capped && ended === null && (
         <div className={s.capBanner} role="alert">
           입력이 너무 많아 더 친 글자는 채점하지 못합니다 — {exam ? '제출을' : '그만하기(Esc)를'} 눌러 결과를 보세요
         </div>
       )}
 
-      {exam && running && !hidden && vr.end >= m && m > 0 && !res.capped && (
+      {exam && running && !hidden && vr.end >= m && m > 0 && !capped && (
         <div className={s.endBanner} role="status">
           끝까지 쳤습니다 — 고칠 곳을 고친 뒤 제출을 누르세요 (Esc 두 번)
         </div>
@@ -841,7 +870,7 @@ function Run({
         </div>
       )}
 
-      {endBlock && !res.capped && (
+      {endBlock && !capped && (
         <div className={s.endBanner} role="status">
           끝까지 쳤습니다 — {endHow} 바로 끝납니다 · 이대로 끝내려면 그만하기(Esc)
         </div>
@@ -857,7 +886,8 @@ function Run({
           onBlurred={() => endedRef.current || setFocusLost(true)}
           onFocused={() => setFocusLost(false)}
         />
-        {focusLost && ended === null && (
+        {/* 제출·나가기를 묻는 중엔 띄우지 않는다 — 버튼을 누르느라 풀린 포커스 안내가 다시 읽어 볼 답안을 가리지 않게 */}
+        {focusLost && ended === null && examAsk === null && (
           <button
             className={s.focusBanner}
             onClick={() => {
@@ -879,6 +909,7 @@ function Run({
           run={exam}
           auto={ended.auto && !reviewed}
           timeUp={ended.timeUp}
+          recFailed={recFailed}
           onRestart={onRestart}
           onExit={() => go({ name: 'home' })}
           onReview={() => {
@@ -1114,6 +1145,8 @@ function ExamResult(props: {
   /** 시간이 다 돼 저절로 제출됐다 — 버튼을 잠깐 잠근다 */
   auto: boolean
   timeUp: boolean
+  /** 기록을 저장하지 못했다 */
+  recFailed: boolean
   onRestart(): void
   onExit(): void
   onReview(): void
@@ -1166,6 +1199,7 @@ function ExamResult(props: {
             입력이 너무 많아 상한을 넘은 뒷부분은 채점하지 못했습니다 — 그 앞까지만 반영한 결과입니다{isRecorded(run) && ' (기록에는 남기지 않습니다)'}.
           </p>
         )}
+        {props.recFailed && <p className={s.capNote}>이 결과를 기록에 저장하지 못했습니다 — 브라우저 저장소가 막혀 있거나 가득 찼습니다.</p>}
         {!isRecorded(run) && (
           <p className={s.note}>
             {run.reveal === 'all' ? '원문을 보며 친 연습' : `맛보기 분량(${run.minutes}분)`}이라 기록에는 남기지 않습니다 — 기록은 5분 분량을
@@ -1226,7 +1260,8 @@ function ResultPanel(props: {
         <div className={s.resultTitle}>{done ? '완주!' : '연습 결과'}</div>
         <div className={s.resultGrid}>
           <div className={s.big}>
-            <div className={`${s.bigNum} num`}>{(accReached * 100).toFixed(1)}%</div>
+            {/* 채점된 글자가 없으면 — (머리글과 같게: 0자를 두고 100% 라고 하지 않는다) */}
+            <div className={`${s.bigNum} num`}>{res.end === 0 ? '—' : `${(accReached * 100).toFixed(1)}%`}</div>
             <div className={s.bigLabel}>정확도 (시험 기준{done ? '' : ' · 친 곳까지'})</div>
           </div>
           <div className={s.big}>
@@ -1243,7 +1278,7 @@ function ResultPanel(props: {
           <dd className="num">
             {res.sub} · {res.miss} · {res.ins}
           </dd>
-          {!done && props.showPace && (
+          {!done && props.showPace && dictated > 0 && (
             <>
               <dt>페이스 기준</dt>
               <dd className="num">

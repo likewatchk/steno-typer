@@ -208,9 +208,12 @@ export function loadExamLog(): ExamLog {
   }
 }
 
-/** 한 번 본 결과를 기록에 더한다 — 맛보기(5분 미만)·보고 치기는 남기지 않는다 */
-export function recordExam(run: Pick<ExamRun, 'id' | 'tasu' | 'minutes' | 'reveal'>, acc: number, pass: boolean): void {
-  if (!isRecorded(run)) return
+/**
+ * 한 번 본 결과를 기록에 더한다 — 맛보기(5분 미만)·보고 치기는 남기지 않는다.
+ * @returns 남길 기록인데 저장하지 못했으면 false (브라우저 저장소가 막혔거나 가득 참)
+ */
+export function recordExam(run: Pick<ExamRun, 'id' | 'tasu' | 'minutes' | 'reveal'>, acc: number, pass: boolean): boolean {
+  if (!isRecorded(run)) return true
   try {
     const log = loadExamLog()
     const old = log[run.id]
@@ -222,7 +225,9 @@ export function recordExam(run: Pick<ExamRun, 'id' | 'tasu' | 'minutes' | 'revea
       pass: Math.max(old?.pass ?? 0, pass ? run.tasu : 0),
     }
     localStorage.setItem(LOG_KEY, JSON.stringify(log))
+    return true
   } catch {
-    /* 기록 실패해도 결과는 화면에 있다 */
+    // 기록 실패해도 결과는 화면에 있다 — 못 남겼다는 것만 알린다
+    return false
   }
 }

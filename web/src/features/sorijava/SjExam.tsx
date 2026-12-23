@@ -95,8 +95,10 @@ export default function SjExam() {
   const fits = (e: ExamMeta) => examFits(e.n, tasu, prefs.minutes)
   const run = { minutes: prefs.minutes, reveal: prefs.reveal }
   const rec = log[sel.id]
-  const passed = Object.values(log).filter((r) => r.pass > 0).length
-  const tried = Object.keys(log).length
+  // 목록에 있는 글의 기록만 센다 (지문이 빠지거나 이름이 바뀌어 남은 옛 기록은 빼고)
+  const seen = EXAMS.filter((e) => log[e.id])
+  const tried = seen.length
+  const passed = seen.filter((e) => log[e.id].pass > 0).length
 
   function patch(p: Partial<ExamPrefs>) {
     // 지문을 받는 중엔 설정을 바꾸지 않는다 — 받고 나면 누른 때의 설정으로 시작한다
