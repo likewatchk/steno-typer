@@ -8,7 +8,7 @@
  */
 import { countKeystrokes } from '../../lib/hangul.ts'
 import type { ItemScore, ScoringOptions, SessionResult } from '../../lib/types.ts'
-import { alignOps, countOps, diffChars } from './align.ts'
+import { alignOpsEx, countOps, diffChars } from './align.ts'
 import { normalizeText, toUnits } from './normalize.ts'
 
 /** 타이핑 지연 허용 폭 (정규화 문자 수). 낱말 몇 개 분량. */
@@ -232,9 +232,10 @@ export function scoreOneItem(target: string, answerRaw: string, rawOptions: Scor
 }
 
 function scoreItem(targetNorm: string, answerNorm: string, targetRaw: string, options: ScoringOptions): ItemScore {
-  const ops = alignOps(toUnits(targetNorm, options.unit), toUnits(answerNorm, options.unit))
+  const { ops, approx } = alignOpsEx(toUnits(targetNorm, options.unit), toUnits(answerNorm, options.unit))
   const c = countOps(ops)
   return {
+    ...(approx ? { approx: true } : {}),
     target: targetRaw,
     input: answerNorm,
     correct: c.correct,

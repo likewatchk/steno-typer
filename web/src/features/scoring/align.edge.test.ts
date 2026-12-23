@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { alignOps, countOps, diffChars } from './align.ts'
+import { DEFAULT_SETTINGS } from '../../lib/types.ts'
+import { alignOps, alignOpsEx, countOps, diffChars } from './align.ts'
+import { scoreOneItem } from './score.ts'
 
 describe('alignOps 엣지', () => {
   it('둘 다 빈 배열', () => {
@@ -43,6 +45,17 @@ describe('alignOps 엣지', () => {
     expect(c.substituted).toBe(2000)
     expect(c.deleted).toBe(1000)
     expect(c.correct + c.substituted + c.deleted).toBe(3000) // 목표 단위 보존
+  })
+
+  it('어림 채점이면 알린다 — 채점한 항목에 approx 표시 (조용히 0% 로 두지 않는다)', () => {
+    const long = '가'.repeat(2100)
+    const typed = '나' + '가'.repeat(2098) + '다다' // 앞뒤가 달라 트리밍으로 못 줄임
+    expect(alignOpsEx([...long], [...('나'.repeat(2100))]).approx).toBe(true)
+    expect(scoreOneItem(long, '나'.repeat(2100), DEFAULT_SETTINGS.scoring).approx).toBe(true)
+    expect(scoreOneItem(long, typed, DEFAULT_SETTINGS.scoring).approx).toBe(true)
+    // 평소 길이·거의 맞게 친 긴 글은 정밀 채점 그대로 — 표시 없음
+    expect(scoreOneItem('대한민국', '대한민구', DEFAULT_SETTINGS.scoring).approx).toBeUndefined()
+    expect(scoreOneItem(long, long.slice(0, 2000) + '나' + long.slice(2001), DEFAULT_SETTINGS.scoring).approx).toBeUndefined()
   })
 
   it('대부분 일치하는 10만 단위는 트리밍으로 즉시 처리', () => {

@@ -3,6 +3,7 @@ import * as repo from '../lib/repo.ts'
 import { prepareItems, type EngineItem } from '../lib/scheduler.ts'
 import type { ResumeState, SessionRecord, Settings, Wordset } from '../lib/types.ts'
 import { DEFAULT_SETTINGS } from '../lib/types.ts'
+import type { ExamRun } from '../features/sorijava/exam.ts'
 import type { SjConfig } from '../features/sorijava/sjPrefs.ts'
 
 export type Screen =
@@ -11,14 +12,15 @@ export type Screen =
   | { name: 'practice' }
   | { name: 'result'; record: SessionRecord }
   | { name: 'free' } // 자유연습 (메모장형)
-  | { name: 'sjPractice'; config: SjConfig } // 소리자바 기본자리 따라치기
+  | { name: 'sjPractice'; config: SjConfig; exam?: ExamRun } // 소리자바 따라치기 — exam 이 있으면 모의고사
 
-/** 홈 최상위 탭 — 소리자바(신규 가이드) / 예전거(기존 깜빡이 전체) */
-export type Track = 'sorijava' | 'legacy'
+/** 홈 최상위 탭 — 소리자바(신규 가이드) / 모의고사(연설문 받아치기) / 예전거(기존 깜빡이 전체) */
+export type Track = 'sorijava' | 'exam' | 'legacy'
 const TRACK_KEY = 'steno-track'
 function loadTrack(): Track {
   try {
-    return localStorage.getItem(TRACK_KEY) === 'legacy' ? 'legacy' : 'sorijava'
+    const t = localStorage.getItem(TRACK_KEY)
+    return t === 'legacy' || t === 'exam' ? t : 'sorijava'
   } catch {
     return 'sorijava'
   }
@@ -31,6 +33,8 @@ export interface PracticePlan {
 
 interface AppState {
   ready: boolean
+  /** 브라우저 저장소(IndexedDB)를 못 열었다 — 예전거 탭의 단어장·기록은 못 쓰지만 소리자바는 된다 */
+  storageDown: boolean
   screen: Screen
   wordsets: Wordset[]
   selectedId: string | null
@@ -62,6 +66,7 @@ interface AppState {
 
 export const useApp = create<AppState>((set, get) => ({
   ready: false,
+  storageDown: false,
   screen: { name: 'home' },
   wordsets: [],
   selectedId: null,
@@ -73,18 +78,24 @@ export const useApp = create<AppState>((set, get) => ({
   track: loadTrack(),
 
   async init() {
-    const [wordsets, settings, recent] = await Promise.all([
-      repo.listWordsets(),
-      repo.getSettings(),
-      repo.listSessions(10),
-    ])
-    set({
-      wordsets,
-      settings,
-      recent,
-      selectedId: wordsets[0]?.id ?? null,
-      ready: true,
-    })
+    try {
+      const [wordsets, settings, recent] = await Promise.all([
+        repo.listWordsets(),
+        repo.getSettings(),
+        repo.listSessions(10),
+      ])
+      set({
+        wordsets,
+        settings,
+        recent,
+        selectedId: wordsets[0]?.id ?? null,
+        ready: true,
+        storageDown: false,
+      })
+    } catch {
+      // 저장소가 막혀도(사생활 보호 창·용량 부족·손상) 빈 화면으로 멈추지 않는다 — 소리자바는 저장소 없이 돈다
+      set({ ready: true, storageDown: true })
+    }
   },
 
   setTrack(track) {

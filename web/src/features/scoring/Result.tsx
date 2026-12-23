@@ -86,6 +86,13 @@ export default function Result({ record }: { record: SessionRecord }) {
         </span>
       </header>
 
+      {result.items.some((it) => it.approx) && (
+        <p className={s.approx} role="note">
+          아주 긴 항목은 글자끼리 맞춰 보지 못하고 어림으로 세었습니다 — 정확도가 실제보다 낮게 나옵니다. 단어장에서 그
+          항목을 여러 줄로 나누면 제대로 채점됩니다.
+        </p>
+      )}
+
       <section className={s.stats}>
         <div className={s.stat}>
           <div className={`${s.statNum} num`}>{(result.accuracy * 100).toFixed(1)}%</div>

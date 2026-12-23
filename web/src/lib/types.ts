@@ -147,6 +147,8 @@ export interface ItemScore {
   deleted: number
   /** 표시용 음절 diff: [종류, 텍스트] — eq/sub/del(누락)/ins(삽입) */
   diff: Array<['eq' | 'sub' | 'del' | 'ins', string]>
+  /** 항목이 너무 길어 글자끼리 맞춰 보지 못하고 어림으로 셌다 (실제보다 낮게 나온다) */
+  approx?: boolean
 }
 
 export interface SessionResult {

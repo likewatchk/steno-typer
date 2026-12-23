@@ -187,3 +187,13 @@
   gap: 14px;
   justify-content: flex-end;
 }
+
+.approx {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--err);
+  border-radius: var(--radius);
+  background: var(--err-dim);
+  font-size: 14px;
+  line-height: 1.5;
+}

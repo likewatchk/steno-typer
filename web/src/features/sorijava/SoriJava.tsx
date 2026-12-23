@@ -496,9 +496,9 @@ export default function SoriJava() {
           <h2 className={s.h2}>다음 과정</h2>
           <div className={s.laterRow}>
             <div className={s.card}>
-              <div className={s.cardTitle}>장문 연습</div>
-              <p className={s.cardDesc}>긴 글을 끊김 없이 받아치는 실전형 연습입니다.</p>
-              <span className={s.soon}>준비 중</span>
+              <div className={s.cardTitle}>모의고사</div>
+              <p className={s.cardDesc}>역대 대통령 연설문을 시험 분량(5분)만큼 끊김 없이 받아칩니다.</p>
+              <button onClick={() => setTrack('exam')}>모의고사 열기</button>
             </div>
             <div className={s.card}>
               <div className={s.cardTitle}>자유연습</div>

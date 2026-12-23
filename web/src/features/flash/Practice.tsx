@@ -96,6 +96,9 @@ export default function Practice() {
     let finished = false
     // 시킹이 일어나면 실시간 증분 채점(전진 전용 커서)을 끊고 최종은 batch 로
     let brokeLive = false
+    // 이어하기·시킹으로 옮겨 갈 때는 '앞 항목이 방금 끝났다'가 아니다 — 경계·답을 다시 적지 않는다
+    // (적으면 이미 친 답이 빈 입력칸으로, 경계가 지금 길이로 덮인다)
+    let jumping = false
 
     // ---- 이어하기 복원 준비 ----
     const resumeState = snapRef.current!.resume
@@ -294,7 +297,7 @@ export default function Practice() {
       onShow(i) {
         const cd = cdRef.current
         if (cd && cd.textContent) cd.textContent = ''
-        if (i > 0) onItemBoundary(i - 1)
+        if (i > 0 && !jumping) onItemBoundary(i - 1)
         // 무제한·엔터넘기기: 진행바는 시간 대신 항목 위치로 (선형 매핑 — 스크럽과 동일 기준)
         if (itemPaced && barRef.current) barRef.current.style.transform = `scaleX(${tl.showFraction(i)})`
         const el = textRef.current
@@ -367,6 +370,15 @@ export default function Practice() {
         answers.push(...resumeState.typing.answers)
       }
     }
+    // 저장분이 모자라도(보기 모드로 저장 등) 건너뛴 항목은 빈 구간으로 — 배열에 구멍을 두지 않는다
+    if (typing && resumeIdx > 0) {
+      if (continuous) {
+        const len = inputRef.current?.value().length ?? 0
+        while (boundaries.length < resumeIdx) boundaries.push(len)
+      } else {
+        while (answers.length < resumeIdx) answers.push('')
+      }
+    }
 
     // ---- 진행바 핸들 (일시정지 중에만 보임 — left 갱신은 정지 상태라 레이아웃 비용 무해) ----
     const updateHandle = (idx: number) => {
@@ -377,6 +389,7 @@ export default function Practice() {
     function doSeek(target: number) {
       if (finished) return
       const idx = Math.max(0, Math.min(target, items.length - 1))
+      if (idx === tl.currentIndex) return // 제자리 (처음에서 ◀·끝에서 ▶) — 친 글을 지우지 않는다
       if (typing) {
         const input = inputRef.current
         if (input?.isComposing()) return // IME 조합 중엔 이동 금지 (조합 파괴 방지)
@@ -400,7 +413,9 @@ export default function Practice() {
           input?.clear()
         }
       }
+      jumping = true
       tl.seekTo(idx, performance.now())
+      jumping = false
       setPos(idx)
       updateHandle(idx)
     }
@@ -502,7 +517,9 @@ export default function Practice() {
       const now = performance.now()
       tl.start(now)
       if (resumeIdx > 0) {
+        jumping = true
         tl.seekTo(resumeIdx, now)
+        jumping = false
         setPos(resumeIdx)
       }
       raf = requestAnimationFrame(loop)

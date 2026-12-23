@@ -21,6 +21,11 @@ const CELL_LIMIT = 4_000_000
 
 /** target(a) 대비 input(b)의 편집 연산 시퀀스 */
 export function alignOps(a: string[], b: string[]): Op[] {
+  return alignOpsEx(a, b).ops
+}
+
+/** alignOps + 어림 채점 여부 (너무 길어 정밀 정렬을 포기했는가 — 결과 화면이 알린다) */
+export function alignOpsEx(a: string[], b: string[]): { ops: Op[]; approx: boolean } {
   const n = a.length
   const m = b.length
 
@@ -34,6 +39,7 @@ export function alignOps(a: string[], b: string[]): Op[] {
   const cm = m - pre - suf
 
   let core: Op[]
+  let approx = false
   if (cn === 0 && cm === 0) {
     core = []
   } else if (cn === 0) {
@@ -42,6 +48,7 @@ export function alignOps(a: string[], b: string[]): Op[] {
     core = new Array<Op>(cn).fill('del')
   } else if (cn * cm > CELL_LIMIT) {
     // 강등 경로: 정밀 정렬 대신 근사 — min 은 치환, 나머지는 삽입/누락
+    approx = true
     const subs = Math.min(cn, cm)
     core = new Array<Op>(subs).fill('sub')
     if (cn > cm) core = core.concat(new Array<Op>(cn - cm).fill('del'))
@@ -53,7 +60,7 @@ export function alignOps(a: string[], b: string[]): Op[] {
   const ops: Op[] = new Array<Op>(pre).fill('eq')
   ops.push(...core)
   for (let k = 0; k < suf; k++) ops.push('eq')
-  return ops
+  return { ops, approx }
 }
 
 function dpAlign(a: string[], b: string[], off: number, n: number, m: number): Op[] {

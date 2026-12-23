@@ -1,0 +1,118 @@
+/* 모의고사 — 지문 목록 + 설정 칸. 공통 꼴(히어로·목록·설정 칸·버튼 묶음)은 가이드(SoriJava.module.css)의 것을 쓴다 */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  grid-template-areas: 'list panel';
+  gap: 22px;
+  align-items: start;
+}
+
+.listArea {
+  grid-area: list;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.year {
+  flex-shrink: 0;
+  width: 2.6em;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* 고른 자수·분량에 모자라는 글 */
+.short {
+  opacity: 0.5;
+}
+
+.badge,
+.passBadge {
+  flex-shrink: 0;
+  font-size: 12px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+.passBadge {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.source {
+  margin: 0;
+}
+
+.selTitle {
+  font-size: 16px;
+}
+
+.tasuRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.err {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--err);
+}
+
+.random {
+  align-self: flex-start;
+  font-size: 13px;
+}
+
+/* 시작 버튼 + 못 시작한 까닭 */
+.startBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 860px) {
+  /* 한 줄로 쌓이면 설정이 먼저 — 목록이 길어 그 아래로는 너무 멀다 (시작 버튼은 화면 아래에 떠 있다) */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'panel'
+      'list';
+  }
+  /* 버튼 혼자가 아니라 묶음째 화면 아래에 띄운다 — 까닭(불러오기 실패·분량 부족)이 버튼 바로 위에 보이게 */
+  .startBox {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    z-index: 20;
+    flex-direction: column-reverse;
+    /* 못 누르는(흐린) 버튼 뒤로 목록 글자가 비치지 않게 */
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+  .startBox > button {
+    position: static;
+    width: 100%;
+  }
+  .startBox > .err {
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-elev);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
+  }
+}

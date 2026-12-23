@@ -1,18 +1,21 @@
-/* 소리자바 트랙 액센트 — 토큰만 덮어써서 하위 컴포넌트 전체에 적용 */
-.shell[data-track='sorijava'] {
+/* 소리자바·모의고사 트랙 액센트 — 토큰만 덮어써서 하위 컴포넌트 전체에 적용 */
+.shell[data-track='sorijava'],
+.shell[data-track='exam'] {
   --accent: #0d9488;
   --accent-text: #ffffff;
   --accent-dim: #ccfbf1;
 }
 
-:root[data-theme='dark'] .shell[data-track='sorijava'] {
+:root[data-theme='dark'] .shell[data-track='sorijava'],
+:root[data-theme='dark'] .shell[data-track='exam'] {
   --accent: #2dd4bf;
   --accent-text: #042f2e;
   --accent-dim: #12403c;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .shell[data-track='sorijava'] {
+  :root:not([data-theme='light']) .shell[data-track='sorijava'],
+  :root:not([data-theme='light']) .shell[data-track='exam'] {
     --accent: #2dd4bf;
     --accent-text: #042f2e;
     --accent-dim: #12403c;
@@ -73,5 +76,32 @@
   }
   .logo {
     font-size: 17px;
+  }
+}
+
+.loading {
+  max-width: 1032px;
+  margin: 28px auto 0;
+  padding: 0 24px;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.warn {
+  max-width: 1032px;
+  margin: 14px auto 0;
+  padding: 10px 14px;
+  border: 1px solid var(--err);
+  border-radius: var(--radius);
+  background: var(--err-dim);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+@media (max-width: 1080px) {
+  .warn {
+    margin-left: 16px;
+    margin-right: 16px;
   }
 }

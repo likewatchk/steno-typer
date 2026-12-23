@@ -25,6 +25,9 @@ export function getDB(): Promise<IDBPDatabase<StenoDB>> {
         db.createObjectStore('meta')
       }
     },
+  }).catch((e: unknown) => {
+    dbPromise = null // 실패를 붙잡아 두지 않는다 — 다음 호출이 다시 열어 본다
+    throw e
   })
   return dbPromise
 }

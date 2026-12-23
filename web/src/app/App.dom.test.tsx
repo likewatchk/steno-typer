@@ -6,7 +6,7 @@
 import 'fake-indexeddb/auto'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 import { useApp } from './store.ts'
 import * as repo from '../lib/repo.ts'
@@ -69,6 +69,27 @@ describe('앱 통합 스모크', () => {
     clickByText('자유연습 열기')
     await act(async () => {})
     expect(useApp.getState().screen.name).toBe('free')
+  })
+
+  it('저장소를 못 열어도 빈 화면으로 멈추지 않는다 — 소리자바는 되고 예전거에는 안내', async () => {
+    const spy = vi.spyOn(repo, 'listWordsets').mockRejectedValueOnce(new Error('IndexedDB 막힘'))
+    useApp.setState({ ready: false, storageDown: false, track: 'sorijava' })
+    await act(async () => {
+      await useApp.getState().init()
+      root.render(<App />)
+    })
+    spy.mockRestore()
+    expect(useApp.getState()).toMatchObject({ ready: true, storageDown: true })
+    expect(text()).toContain('기본자리연습')
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    clickByText('예전거')
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('저장소를 열 수 없어')
+    // 다시 열리면 안내가 걷힌다
+    await act(async () => {
+      await useApp.getState().init()
+    })
+    expect(useApp.getState().storageDown).toBe(false)
+    expect(container.querySelector('[role="alert"]')).toBeNull()
   })
 
   it('홈 렌더 — 빈 상태 안내', async () => {

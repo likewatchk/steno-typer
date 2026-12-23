@@ -10,7 +10,7 @@
  * 뒷부분은 감점하지 않고, 지금까지 친 곳이 원문 어디까지 왔는지(end)를 찾는다.
  */
 
-const PUNCT_RE = /[.,!?;:…·‥"'“”‘’()[\]{}<>「」『』【】—–\-~/\\%]/u
+const PUNCT_RE = /[.,!?;:…·‥"'“”‘’()[\]{}<>「」『』【】—–\-~/\\%&]/u
 
 export interface ScoreOpts {
   /** 문장부호도 채점 단위로 센다 (부호 연습용). 기본 false = 시험 기준 */
@@ -203,13 +203,24 @@ export class LiveAligner {
     }
   }
 
+  /**
+   * 시험 판정용 — 마지막 update 입력을 원문 '전체'에 가장 유리하게 맞춘 결과.
+   * 실시간 결과의 끝(end)은 '지금 어디를 치고 있나'를 따라가느라 끝부분의 틀린 글자를 첨가로 세기도 한다.
+   * 거기에 못 친 뒷부분을 탈자로 더하면 같은 글자가 두 번 깎인다 ('갑시다' 를 '꽝꽝꽝' 으로 치면 오자 3 이 아니라 5).
+   * 여기서는 (친 곳까지의 오류 + 못 친 뒷부분) 이 최소(= 원문 전체와의 편집 거리)가 되는 끝을 고른다 —
+   * 같은 값이면 앞쪽 끝: 못 친 뒷부분은 한 덩어리 탈자로 보여 준다.
+   */
+  whole(): AlignResult {
+    return this.result(true)
+  }
+
   /** 입력 i(1부터)가 원문 j(1부터)와 맞는가 — 잠정 입력은 fits 로 */
   private same(i: number, j: number): boolean {
     if (this.tentFits && i === this.typed.length) return this.tentFits(j - 1)
     return this.target[j - 1] === this.typed[i - 1]
   }
 
-  private result(): AlignResult {
+  private result(whole = false): AlignResult {
     const n = this.typed.length
     const m = this.m
     const status = allocStatus(m)
@@ -234,6 +245,10 @@ export class LiveAligner {
       for (let j = 1; j <= m && end < 0; j++) if (isEnd(j)) end = j
     } else {
       for (let j = m; j >= 1 && end < 0; j--) if (isEnd(j)) end = j
+    }
+    if (whole) {
+      end = 0
+      while (last[end] + (m - end) !== last[m]) end++
     }
     if (end < 0) {
       let nearest = 0

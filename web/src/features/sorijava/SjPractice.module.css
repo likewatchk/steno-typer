@@ -94,6 +94,18 @@
   transition: width 120ms linear;
 }
 
+/* 모의고사 수정 시간 — 원문을 가린 동안 흐른 시간 */
+.progressTime {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--sj-pace);
+  transition: width 120ms linear;
+}
+
+.timeLow b {
+  color: var(--sj-sub);
+}
+
 .progressPace {
   position: absolute;
   top: -4px;
@@ -369,6 +381,39 @@
   font-weight: 700;
 }
 
+/* 모의고사 — 낭독이 끝나 원문을 가린 자리 (입력창이 그만큼 커진다) */
+.targetOff {
+  flex: 0 0 auto;
+  min-height: 0;
+  font-size: 16px;
+  line-height: 1.6;
+  letter-spacing: 0;
+}
+
+.offNote {
+  margin: 0;
+  color: var(--text-dim);
+}
+
+.inputTall {
+  min-height: 46vh;
+}
+
+/* 모의고사 결과에서 틀린 곳 보기 — 본문을 넓게 */
+.targetReview {
+  max-height: 62vh;
+}
+
+.reviewBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
 /* 결과 */
 .resultBack {
   position: fixed;
@@ -402,6 +447,20 @@
   font-weight: 700;
 }
 
+.pass {
+  color: var(--accent);
+}
+
+.fail {
+  color: var(--sj-sub);
+}
+
+.resultSub {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
 .resultGrid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -419,6 +478,10 @@
   font-size: 30px;
   font-weight: 800;
   color: var(--accent);
+}
+
+.bigNum.fail {
+  color: var(--sj-sub);
 }
 
 .bigLabel {
@@ -458,6 +521,7 @@
 
 .resultBtns {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
 }

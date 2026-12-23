@@ -6,6 +6,8 @@ web/dist/
 .env
 *.db
 data/
+# (모의고사 지문은 소스다 — 위 data/ 에 걸리지 않게)
+!web/src/features/sorijava/exams/data/
 
 # 로컬 잡동사니
 .DS_Store

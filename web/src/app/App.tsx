@@ -26,6 +26,6 @@ export default function App() {
     case 'free':
       return <FreePractice />
     case 'sjPractice':
-      return <SjPractice config={screen.config} />
+      return <SjPractice config={screen.config} exam={screen.exam} />
   }
 }

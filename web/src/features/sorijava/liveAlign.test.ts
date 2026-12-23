@@ -172,6 +172,62 @@ describe('LiveAligner — 시험 기준', () => {
     expect(examAccuracy({ sub: 5, miss: 0, ins: 0 }, 3)).toBe(0)
   })
 
+  it('whole — 시험 판정: 원문 전체 기준으로 맞춘다 (끝의 틀린 글자를 첨가 + 못 친 뒷부분으로 두 번 깎지 않게)', () => {
+    const whole = (target: string, typed: string) => {
+      const al = new LiveAligner(buildTarget(target).norm)
+      al.update(normalizeTyped(typed))
+      return al.whole()
+    }
+    // 실시간: 끝 3자를 틀리면 오자 1 + 첨가 2, 끝은 한 칸만 — 뒷부분 2자를 탈자로 더하면 5
+    const live = run('가나다라마바사', '가나다라꽝꽝꽝')
+    expect(live).toMatchObject({ end: 5, sub: 1, ins: 2 })
+    // 판정: 오자 3
+    const w = whole('가나다라마바사', '가나다라꽝꽝꽝')
+    expect(w).toMatchObject({ end: 7, ok: 4, sub: 3, miss: 0, ins: 0 })
+    expect([...w.status.slice(4)]).toEqual([ST_SUB, ST_SUB, ST_SUB])
+    // 못 친 뒷부분은 한 덩어리로 — 틀린 끝 글자는 친 자리의 오자, 그 뒤가 못 친 부분
+    expect(whole('가나다라마바', '가나다꽝')).toMatchObject({ end: 4, sub: 1, miss: 0, ins: 0 })
+    expect(whole('가나다라마바', '가나다')).toMatchObject({ end: 3, ok: 3, sub: 0, miss: 0, ins: 0 })
+    // 다 맞으면 실시간 결과와 같다 · 아무것도 안 쳤으면 끝 0
+    expect(whole('가나다', '가나다')).toMatchObject({ end: 3, ok: 3, sub: 0, miss: 0, ins: 0 })
+    expect(whole('가나다', '')).toMatchObject({ end: 0, ok: 0, typed: 0 })
+    // 끝에 더 친 글자는 첨가
+    expect(whole('가나다', '가나다라마')).toMatchObject({ end: 3, ok: 3, ins: 2 })
+  })
+
+  it('whole — 오류 합 + 못 친 뒷부분 = 원문 전체와의 편집 거리 (실시간 결과로 셈한 것보다 크지 않다)', () => {
+    const lev = (a: string[], b: string[]) => {
+      let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+      for (let i = 1; i <= a.length; i++) {
+        const cur = [i]
+        for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1), prev[j] + 1, cur[j - 1] + 1)
+        prev = cur
+      }
+      return prev[b.length]
+    }
+    let seed = 7
+    const rnd = (k: number) => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff
+      return seed % k
+    }
+    const pick = (len: number) => Array.from({ length: len }, () => '가나다라마'[rnd(5)])
+    for (let c = 0; c < 300; c++) {
+      const target = pick(1 + rnd(14))
+      const typed = pick(rnd(18))
+      const al = new LiveAligner(target)
+      const live = al.update(typed)
+      const w = al.whole()
+      const m = target.length
+      const total = w.sub + w.miss + w.ins + (m - w.end)
+      expect(total, `${target.join('')} ← ${typed.join('')}`).toBe(lev(typed, target))
+      expect(total).toBeLessThanOrEqual(live.sub + live.miss + live.ins + (m - live.end))
+      expect(w.ok + w.sub + w.miss).toBe(w.end)
+      expect(w.ok + w.sub + w.ins).toBe(typed.length)
+      // 판정을 내도 실시간 채점은 그대로 이어진다
+      expect(al.update(typed)).toEqual(live)
+    }
+  })
+
   it('긴 원문(2000자)·긴 입력에서도 증분 갱신이 빠르다', () => {
     const base = '가자다사고기도시'
     const text = Array.from({ length: 250 }, () => base).join(' ')

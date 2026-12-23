@@ -10,7 +10,7 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
-    // 단일 청크로 충분히 작다 — 코드 스플리팅으로 얻을 게 없는 규모
+    // 앱 코드는 한 조각 — 모의고사 화면과 지문(연설문 한 편씩)만 필요할 때 따로 내려받는다
     chunkSizeWarningLimit: 600,
   },
   test: {
