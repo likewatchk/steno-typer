@@ -20,7 +20,7 @@ describe('모의고사 지문', () => {
     const files = FILES.map((f) => f.slice('./data/'.length, -'.json'.length)).sort()
     expect(EXAMS.map((e) => e.id).sort()).toEqual(files)
     expect(new Set(EXAMS.map((e) => e.id)).size).toBe(EXAMS.length)
-    expect(EXAMS.length).toBe(166)
+    expect(EXAMS.length).toBe(174)
     for (let i = 1; i < EXAMS.length; i++) expect(EXAMS[i].date >= EXAMS[i - 1].date, EXAMS[i].id).toBe(true)
   })
 

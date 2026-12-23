@@ -130,7 +130,7 @@ describe('모의고사 탭 — 지문 고르기', () => {
     await openTab()
     expect(useApp.getState().track).toBe('exam')
     expect(rows()).toHaveLength(EXAMS.length)
-    expect(rows()[0].textContent).toContain('2024')
+    expect(rows()[0].textContent).toContain(EXAMS[EXAMS.length - 1].date)
     // 나눈 연설은 앞부분이 먼저
     expect(rows()[0].textContent).toContain('(1/2)')
     expect(rows()[1].textContent).toContain('(2/2)')
