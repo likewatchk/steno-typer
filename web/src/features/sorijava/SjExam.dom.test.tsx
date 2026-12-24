@@ -2,7 +2,6 @@
 /**
  * 소리자바 모의고사 통합 — 지문 고르기 → 낭독(글이 흐름) → 원문 가리고 수정 → 제출·시간 종료 → 합격 판정·기록.
  */
-import 'fake-indexeddb/auto'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -40,10 +39,7 @@ beforeEach(async () => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => {
-    await useApp.getState().init()
-  })
-  useApp.setState({ screen: { name: 'home' }, plan: null, resumeFrom: null, track: 'sorijava' })
+  useApp.setState({ screen: { name: 'home' }, track: 'sorijava' })
 })
 
 afterEach(() => {
@@ -148,7 +144,7 @@ describe('모의고사 탭 — 지문 고르기', () => {
     expect(text()).toContain('낭독 3분 ≈ 900자')
     expect(loadExamPrefs()).toEqual({ kind: 'inaug', sel: picked, tasu: 300, minutes: 3, reveal: 'flow' })
     // 다른 탭에 다녀와도 그대로
-    click('소리자바')
+    click('연습')
     click('모의고사')
     await settle(() => expect(text()).toContain('3분 맛보기 시작'))
     expect(rows()).toHaveLength(EXAMS.filter((e) => e.kind === 'inaug').length)

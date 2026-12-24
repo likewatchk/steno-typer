@@ -17,8 +17,7 @@ import { diagLog } from './diagnostics.ts'
 
 export interface StenoInputHandle {
   value(): string
-  /** discrete 모드용: 현재 값을 반환하고 비운다. 조합 중이면 조합 확정 후 비운다. */
-  takeAndClear(): string
+  /** 비운다. 조합 중이면 조합 확정 후 비운다. */
   clear(): void
   focus(): void
   isComposing(): boolean
@@ -43,20 +42,8 @@ const StenoInput = forwardRef<StenoInputHandle, Props>(function StenoInput(props
 
   useImperativeHandle(ref, () => ({
     value: () => elRef.current?.value ?? '',
-    takeAndClear() {
-      const el = elRef.current
-      if (!el) return ''
-      const v = el.value
-      if (composingRef.current) {
-        // 조합 중 클리어는 IME 상태를 깨뜨린다 — 확정 시점으로 미룬다.
-        // (경계 이후 조합이 이어져 확정된 여분은 버려진다 — 항목이 이미 넘어간 뒤의 꼬리)
-        pendingClearRef.current = true
-      } else {
-        el.value = ''
-      }
-      return v
-    },
     clear() {
+      // 조합 중 클리어는 IME 상태를 깨뜨린다 — 확정 시점으로 미룬다
       if (elRef.current && !composingRef.current) elRef.current.value = ''
       else pendingClearRef.current = true
     },

@@ -2,7 +2,6 @@
 /**
  * 소리자바 따라치기 통합 — 입력 → 실시간 색칠·채점 → 완주/중단 결과.
  */
-import 'fake-indexeddb/auto'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -48,10 +47,7 @@ beforeEach(async () => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => {
-    await useApp.getState().init()
-  })
-  useApp.setState({ screen: { name: 'home' }, plan: null, resumeFrom: null, track: 'sorijava' })
+  useApp.setState({ screen: { name: 'home' }, track: 'sorijava' })
 })
 
 afterEach(() => {
@@ -112,6 +108,10 @@ describe('소리자바 따라치기', () => {
     const expected = buildSessionItems({ ...CFG, targetSyllables: 30 }).map((i) => i.t).join(' ')
     expect(container.querySelector('[data-testid="sj-target"]')!.textContent).toBe(expected)
     expect(container.querySelector('textarea')).toBeTruthy()
+    // 입력창 글자 크기는 앱 상태를 따른다
+    expect(container.querySelector('textarea')!.style.fontSize).toBe(`${useApp.getState().inputFontPx}px`)
+    act(() => useApp.getState().setInputFontPx(34))
+    expect(container.querySelector('textarea')!.style.fontSize).toBe('34px')
     expect(count(s.ok)).toBe(0)
     expect(text()).toContain('첫 글자를 치면 시작')
   })

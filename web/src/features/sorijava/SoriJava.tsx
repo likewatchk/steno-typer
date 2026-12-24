@@ -505,11 +505,6 @@ export default function SoriJava() {
               <p className={s.cardDesc}>메모장처럼 자유롭게 쳐 봅니다.</p>
               <button onClick={() => go({ name: 'free' })}>자유연습 열기</button>
             </div>
-            <div className={s.card}>
-              <div className={s.cardTitle}>예전 깜빡이</div>
-              <p className={s.cardDesc}>기존 단어장·약어 깜빡이 연습.</p>
-              <button onClick={() => setTrack('legacy')}>예전거로 가기</button>
-            </div>
           </div>
         </section>
       </div>

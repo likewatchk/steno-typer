@@ -1,11 +1,12 @@
 /**
  * 자유연습 — 메모장형 백지. 속기 프로그램이 메모장을 팅기게 하는 문제의 대체재.
- * StenoInput 의 방어 규칙 그대로, 깜빡이 없이 입력만.
+ * StenoInput 의 방어 규칙 그대로, 원문 없이 입력만.
  * 카운터 갱신도 DOM 직접 기록 (타이핑 중 React 리렌더 0).
  */
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../app/store.ts'
 import { countKeystrokes } from '../../lib/hangul.ts'
+import { FONT_MAX, FONT_MIN } from '../../lib/inputFont.ts'
 import StenoInput, { type StenoInputHandle } from './StenoInput.tsx'
 import { diagCount, diagExport } from './diagnostics.ts'
 import s from './FreePractice.module.css'
@@ -14,7 +15,7 @@ const SAVE_KEY = 'steno-free-text'
 
 export default function FreePractice() {
   const { go } = useApp.getState()
-  const inputFontPx = useApp((st) => st.settings.inputFontPx)
+  const inputFontPx = useApp((st) => st.inputFontPx)
   const inputRef = useRef<StenoInputHandle>(null)
   const charsRef = useRef<HTMLSpanElement>(null)
   const strokesRef = useRef<HTMLSpanElement>(null)
@@ -143,11 +144,11 @@ export default function FreePractice() {
           글자
           <input
             type="range"
-            min={16}
-            max={48}
+            min={FONT_MIN}
+            max={FONT_MAX}
             step={1}
             value={inputFontPx}
-            onChange={(e) => useApp.getState().patchSettings({ inputFontPx: +e.target.value })}
+            onChange={(e) => useApp.getState().setInputFontPx(+e.target.value)}
           />
           <span className="num">{inputFontPx}px</span>
         </label>

@@ -274,7 +274,7 @@ function Run({
   onJump: (from: number, byKey: boolean) => void
 }) {
   const { go } = useApp.getState()
-  const inputFontPx = useApp((st) => st.settings.inputFontPx)
+  const inputFontPx = useApp((st) => st.inputFontPx)
   // 세션 본문은 state 로 한 번만 만든다 (섞기 결과와 채점기의 원문이 항상 같은 것을 가리키게)
   const [sess] = useState(() => makeSession(config, exam))
   const [aligner] = useState(() => new LiveAligner(sess.norm))

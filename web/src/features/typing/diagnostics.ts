@@ -5,7 +5,17 @@
  * 항상 기록한다 (설정 무관) — "방금 안 쳐졌어" 순간에 로그가 없으면 진단이 불가능하다.
  * 비용: 이벤트당 소형 객체 1개를 순환 버퍼에 기록 (shift 없는 진짜 링버퍼, O(1)).
  */
-import { downloadJson } from '../wordset/importText.ts'
+
+/** Blob 다운로드 (clipboard API 는 secure context 전용 — HTTP 라 파일 다운로드로) */
+function downloadJson(filename: string, data: unknown): void {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
 
 export interface DiagEvent {
   t: number // performance.now()

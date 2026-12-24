@@ -107,7 +107,7 @@ describe('IME 조합 방어', () => {
     expect(ref.current!.isComposing()).toBe(false)
   })
 
-  it('조합 중 takeAndClear 는 값을 반환하되 클리어를 조합 확정까지 미룬다', () => {
+  it('조합 중 clear 는 조합 확정까지 미룬다', () => {
     const { ref, el } = mount()
     act(() => injectText(el, '사과'))
     act(() => {
@@ -115,11 +115,9 @@ describe('IME 조합 방어', () => {
       el.value += 'ㅂ'
       el.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'ㅂ', inputType: 'insertCompositionText' }))
     })
-    let taken = ''
     act(() => {
-      taken = ref.current!.takeAndClear()
+      ref.current!.clear()
     })
-    expect(taken).toBe('사과ㅂ') // 조합 중 값 포함 스냅샷
     expect(ref.current!.value()).toBe('사과ㅂ') // 아직 클리어 안 됨 (IME 보호)
     act(() => {
       el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '바' }))
@@ -127,14 +125,12 @@ describe('IME 조합 방어', () => {
     expect(ref.current!.value()).toBe('') // 확정 직후 클리어 실행
   })
 
-  it('조합 중이 아니면 takeAndClear 는 즉시 비운다', () => {
+  it('조합 중이 아니면 clear 는 즉시 비운다', () => {
     const { ref, el } = mount()
     act(() => injectText(el, '사과'))
-    let taken = ''
     act(() => {
-      taken = ref.current!.takeAndClear()
+      ref.current!.clear()
     })
-    expect(taken).toBe('사과')
     expect(ref.current!.value()).toBe('')
   })
 

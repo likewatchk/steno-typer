@@ -1,21 +1,18 @@
-/* 소리자바·모의고사 트랙 액센트 — 토큰만 덮어써서 하위 컴포넌트 전체에 적용 */
-.shell[data-track='sorijava'],
-.shell[data-track='exam'] {
+/* 홈(연습 · 모의고사) 액센트 — 토큰만 덮어써서 하위 컴포넌트 전체에 적용 */
+.shell {
   --accent: #0d9488;
   --accent-text: #ffffff;
   --accent-dim: #ccfbf1;
 }
 
-:root[data-theme='dark'] .shell[data-track='sorijava'],
-:root[data-theme='dark'] .shell[data-track='exam'] {
+:root[data-theme='dark'] .shell {
   --accent: #2dd4bf;
   --accent-text: #042f2e;
   --accent-dim: #12403c;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .shell[data-track='sorijava'],
-  :root:not([data-theme='light']) .shell[data-track='exam'] {
+  :root:not([data-theme='light']) .shell {
     --accent: #2dd4bf;
     --accent-text: #042f2e;
     --accent-dim: #12403c;
@@ -42,6 +39,12 @@
   margin-right: auto;
 }
 
+.right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .tabs {
   display: inline-flex;
   background: var(--bg-elev);
@@ -62,6 +65,12 @@
 
 .tab:hover {
   color: var(--text);
+}
+
+.theme {
+  font-size: 13px;
+  padding: 6px 10px;
+  white-space: nowrap;
 }
 
 .tabOn {
